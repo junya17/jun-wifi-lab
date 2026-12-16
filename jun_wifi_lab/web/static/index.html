@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JUN WiFi Lab</title>
+
+<style>
+* { box-sizing: border-box; }
+
+body {
+    background: #0d1117;
+    color: #e6edf3;
+    font-family: -apple-system, sans-serif;
+    max-width: 1100px;
+    margin: auto;
+    padding: 30px;
+}
+
+h1 { margin-bottom: 5px; }
+
+.subtitle {
+    color: #8b949e;
+    margin-bottom: 25px;
+}
+
+.grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 16px;
+}
+
+.card {
+    background: #161b22;
+    border: 1px solid #30363d;
+    border-radius: 12px;
+    padding: 20px;
+}
+
+.label {
+    color: #8b949e;
+    font-size: 13px;
+}
+
+.value {
+    font-size: 36px;
+    font-weight: bold;
+    margin: 12px 0;
+}
+
+.quality { color: #4ade80; }
+
+.panel { margin-top: 20px; }
+
+button {
+    background: #238636;
+    color: white;
+    border: none;
+    border-radius: 8px;
+    padding: 12px 20px;
+    margin: 5px;
+    cursor: pointer;
+}
+
+button:disabled { opacity: 0.5; }
+
+canvas {
+    width: 100%;
+    height: 220px;
+}
+
+pre {
+    white-space: pre-wrap;
+    line-height: 1.8;
+}
+
+#status { color: #8b949e; }
+</style>
+</head>
+
+<body>
+
+<h1>JUN WiFi Lab</h1>
+<div class="subtitle">WIRELESS NETWORK ANALYZER</div>
+<p id="status">接続中...</p>
+
+<div class="grid">
+    <div class="card">
+        <div class="label">SIGNAL STRENGTH</div>
+        <div class="value" id="rssi">--</div>
+        <div class="quality" id="signalQuality"></div>
+    </div>
+
+    <div class="card">
+        <div class="label">LINK SPEED</div>
+        <div class="value" id="rate">--</div>
+        <div class="quality" id="speedQuality"></div>
+    </div>
+
+    <div class="card">
+        <div class="label">SNR</div>
+        <div class="value" id="snr">--</div>
+        <div class="quality" id="snrQuality"></div>
+    </div>
+
+    <div class="card">
+        <div class="label">CONGESTION</div>
+        <div class="value" id="cca">--</div>
+        <div class="quality" id="congestionQuality"></div>
+    </div>
+</div>
+
+<div class="card panel">
+    <h3>LIVE SIGNAL MONITOR</h3>
+    <canvas id="chart"></canvas>
+</div>
+
+<div class="card panel">
+    <h3>INTERNET SPEED</h3>
+
+    <div class="grid">
+        <div>
+            <div class="label">DOWNLOAD</div>
+            <div class="value" id="download">--</div>
+        </div>
+
+        <div>
+            <div class="label">UPLOAD</div>
+            <div class="value" id="upload">--</div>
+        </div>
+    </div>
+
+    <button id="speedButton" onclick="testSpeed()">
+        速度を測定
+    </button>
+
+    <button id="pingButton" onclick="testPing()">
+        遅延を測定
+    </button>
+
+    <pre id="testResult"></pre>
+</div>
+
+<div class="card panel">
+    <h3>RADIO INFORMATION</h3>
+    <pre id="radio"></pre>
+</div>
+
+<script>
+const history = [];
+const $ = id => document.getElementById(id);
+
+function display(value, unit) {
+    return value == null ? "--" : `${value} ${unit}`;
+}
+
+function drawChart() {
+    const canvas = $("chart");
+    const ctx = canvas.getContext("2d");
+
+    canvas.width = canvas.clientWidth;
+    canvas.height = 220;
+
+    const w = canvas.width;
+    const h = canvas.height;
+    const left = 45;
+
+    const y = value =>
+        10 + (-20 - value) / 80 * (h - 30);
+
+    ctx.font = "11px sans-serif";
+
+    for (let dbm = -20; dbm >= -100; dbm -= 20) {
+        ctx.strokeStyle = "#30363d";
+        ctx.beginPath();
+        ctx.moveTo(left, y(dbm));
+        ctx.lineTo(w, y(dbm));
+        ctx.stroke();
+
+        ctx.fillStyle = "#8b949e";
+        ctx.fillText(dbm, 5, y(dbm) + 4);
+    }
+
+    ctx.strokeStyle = "#4ade80";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+
+    history.forEach((value, i) => {
+        const x = left + i / 59 * (w - left - 5);
+
+        if (i === 0) ctx.moveTo(x, y(value));
+        else ctx.lineTo(x, y(value));
+    });
+
+    ctx.stroke();
+}
+
+async function refresh() {
+    try {
+        const response = await fetch("/api/quality");
+
+        if (!response.ok) throw new Error("Wi-Fi取得失敗");
+
+        const data = await response.json();
+        const r = data.raw;
+        const q = data.quality;
+
+        $("rssi").textContent = display(r.rssi, "dBm");
+        $("rate").textContent = display(r.tx_rate, "Mbps");
+        $("cca").textContent = display(r.cca, "%");
+
+        $("snr").textContent = display(
+            r.rssi == null || r.noise == null
+                ? null : r.rssi - r.noise,
+            "dB"
+        );
+
+        $("signalQuality").textContent = q.signal;
+        $("speedQuality").textContent = q.speed;
+        $("snrQuality").textContent = q.snr;
+        $("congestionQuality").textContent = q.congestion;
+
+        $("radio").textContent =
+            `PHY MODE : ${r.phy_mode}\n` +
+            `CHANNEL  : ${r.channel}\n` +
+            `MCS      : ${r.mcs}\n` +
+            `NSS      : ${r.nss}\n` +
+            `GI       : ${r.guard_interval} ns\n` +
+            `SECURITY : ${r.security}`;
+
+        if (r.rssi != null) {
+            history.push(r.rssi);
+            if (history.length > 60) history.shift();
+        }
+
+        drawChart();
+
+        $("status").textContent =
+            "ONLINE / " + new Date().toLocaleTimeString();
+
+    } catch (error) {
+        $("status").textContent =
+            "測定失敗・表示値は前回の結果";
+    } finally {
+        setTimeout(refresh, 5000);
+    }
+}
+
+async function runTest(path, handler) {
+    $("speedButton").disabled = true;
+    $("pingButton").disabled = true;
+    $("testResult").textContent = "測定中...";
+
+    try {
+        const response = await fetch(path, {
+            method: "POST"
+        });
+
+        if (!response.ok) {
+            throw new Error(`HTTP ${response.status}`);
+        }
+
+        handler(await response.json());
+
+    } catch (error) {
+        $("testResult").textContent =
+            "測定失敗: " + error.message;
+    } finally {
+        $("speedButton").disabled = false;
+        $("pingButton").disabled = false;
+    }
+}
+
+function testSpeed() {
+    runTest("/api/speed", data => {
+        $("download").textContent =
+            data.download.download_mbps + " Mbps";
+
+        $("upload").textContent =
+            data.upload.upload_mbps + " Mbps";
+
+        $("testResult").textContent =
+            `Download: ${data.download.quality}\n` +
+            `Upload: ${data.upload.quality}`;
+    });
+}
+
+function testPing() {
+    runTest("/api/ping", data => {
+        $("testResult").textContent =
+            `Local: ${data.local.avg_ms} ms\n` +
+            `Internet: ${data.internet.avg_ms} ms\n` +
+            `Packet loss: ${data.internet.packet_loss} %\n` +
+            `評価: ${data.internet.quality}`;
+    });
+}
+
+refresh();
+</script>
+
+</body>
+</html>
