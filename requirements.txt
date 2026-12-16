@@ -1,2 +1,3 @@
 fastapi
 uvicorn
+pyobjc-framework-CoreWLAN; sys_platform == "darwin"

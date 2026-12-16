@@ -20,7 +20,7 @@ from jun_wifi_lab.core.speed import (
 
 app = FastAPI(
     title="JUN WiFi Lab",
-    version="0.2.0",
+    version="0.3.0",
 )
 
 measurement_lock = Lock()
@@ -30,7 +30,7 @@ measurement_lock = Lock()
 def root():
     return {
         "application": "JUN WiFi Lab",
-        "version": "0.2.0",
+        "version": "0.3.0",
         "status": "running",
     }
 
@@ -123,4 +123,61 @@ from fastapi.responses import FileResponse
 def dashboard():
     return FileResponse(
         Path(__file__).parent / "static" / "index.html"
+    )
+
+
+from datetime import datetime, timezone
+
+from jun_wifi_lab.collectors.scanner import scan_wifi
+from jun_wifi_lab.core.overlap import analyze_overlap
+
+
+@app.post("/api/scan")
+def scan():
+
+    if not measurement_lock.acquire(blocking=False):
+        raise HTTPException(
+            409, "Measurement in progress"
+        )
+
+    try:
+        networks = scan_wifi()
+        report = analyze_overlap(networks)
+
+        band_counts = {}
+
+        for ap in networks:
+            band = ap["band"]
+            band_counts[band] = (
+                band_counts.get(band, 0) + 1
+            )
+
+        return {
+            "timestamp": datetime.now(
+                timezone.utc
+            ).isoformat(),
+            "summary": {
+                "detected": len(networks),
+                "analyzed": len(report["networks"]),
+                "overlap_pairs": len(report["overlaps"]),
+                "skipped": len(report["skipped_ap_ids"]),
+                "bands": band_counts,
+            },
+            "scan_results": networks,
+            **report,
+        }
+
+    except Exception as exc:
+        raise HTTPException(
+            503, "Wi-Fi scan failed"
+        ) from exc
+
+    finally:
+        measurement_lock.release()
+
+
+@app.get("/scanner")
+def scanner_dashboard():
+    return FileResponse(
+        Path(__file__).parent / "static" / "scanner.html"
     )
