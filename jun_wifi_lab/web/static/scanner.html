@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JUN WiFi Lab - Scanner</title>
+
+<style>
+* { box-sizing: border-box; }
+
+body {
+    background: #0f172a;
+    color: #e2e8f0;
+    font-family: system-ui, sans-serif;
+    max-width: 1200px;
+    margin: auto;
+    padding: 24px;
+}
+
+h1 { color: #38bdf8; }
+
+a { color: #38bdf8; }
+
+button {
+    background: #0284c7;
+    color: white;
+    border: none;
+    padding: 12px 24px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 15px;
+}
+
+button:disabled {
+    opacity: .5;
+    cursor: wait;
+}
+
+.cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+    gap: 16px;
+    margin: 20px 0;
+}
+
+.card, .panel {
+    background: #1e293b;
+    border: 1px solid #334155;
+    border-radius: 12px;
+    padding: 20px;
+}
+
+.panel {
+    margin: 20px 0;
+    overflow-x: auto;
+}
+
+.value {
+    font-size: 32px;
+    color: #38bdf8;
+    font-weight: bold;
+}
+
+.label {
+    color: #94a3b8;
+    font-size: 13px;
+}
+
+canvas {
+    width: 100%;
+    height: auto;
+    display: block;
+}
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+td, th {
+    text-align: left;
+    padding: 12px;
+    border-bottom: 1px solid #334155;
+}
+
+th { color: #94a3b8; }
+
+#status { color: #94a3b8; }
+
+.warning { color: #fbbf24; }
+</style>
+</head>
+
+<body>
+
+<a href="/dashboard">← Dashboard</a>
+
+<h1>JUN WiFi Lab</h1>
+<p>Wireless Environment Scanner</p>
+
+<button id="scanButton">Scan Networks</button>
+<p id="status">Ready to scan</p>
+
+<div class="cards">
+    <div class="card">
+        <div class="label">Detected APs</div>
+        <div class="value" id="detected">--</div>
+    </div>
+    <div class="card">
+        <div class="label">Analyzed</div>
+        <div class="value" id="analyzed">--</div>
+    </div>
+    <div class="card">
+        <div class="label">Overlap Pairs</div>
+        <div class="value" id="overlaps">--</div>
+    </div>
+    <div class="card">
+        <div class="label">Skipped</div>
+        <div class="value" id="skipped">--</div>
+    </div>
+</div>
+
+<div class="panel">
+    <h2>2.4 GHz Channel Distribution</h2>
+    <canvas id="chart24" width="1000" height="320"></canvas>
+</div>
+
+<div class="panel">
+    <h2>5 GHz Channel Distribution</h2>
+    <canvas id="chart5" width="1000" height="320"></canvas>
+</div>
+
+<div class="panel">
+    <h2>Detected Networks</h2>
+    <table>
+        <thead>
+            <tr>
+                <th>AP</th>
+                <th>Band</th>
+                <th>Channel</th>
+                <th>Width</th>
+                <th>RSSI</th>
+                <th>SNR</th>
+                <th>Analysis</th>
+            </tr>
+        </thead>
+        <tbody id="networkTable"></tbody>
+    </table>
+</div>
+
+<div class="panel">
+    <h2>Channel Overlaps</h2>
+    <table>
+        <thead>
+            <tr>
+                <th>AP A</th>
+                <th>AP B</th>
+                <th>Overlap</th>
+                <th>A Ratio</th>
+                <th>B Ratio</th>
+            </tr>
+        </thead>
+        <tbody id="overlapTable"></tbody>
+    </table>
+</div>
+
+<p class="label">
+    Nominal channel bandwidth visualization.
+    Not a measured RF spectrum.
+</p>
+
+<script>
+const colors = [
+    "#38bdf8", "#22c55e", "#fbbf24",
+    "#a78bfa", "#fb7185", "#f97316"
+];
+
+function drawSpectrum(id, networks, minFreq, maxFreq) {
+    const canvas = document.getElementById(id);
+    const ctx = canvas.getContext("2d");
+
+    const w = canvas.width;
+    const h = canvas.height;
+
+    const left = 65;
+    const right = w - 25;
+    const top = 30;
+    const bottom = h - 45;
+
+    const x = f => left +
+        (f - minFreq) / (maxFreq - minFreq)
+        * (right - left);
+
+    const y = r => top +
+        (-20 - Math.max(-100, Math.min(-20, r)))
+        / 80 * (bottom - top);
+
+    ctx.clearRect(0, 0, w, h);
+    ctx.font = "13px system-ui";
+
+    for (let r = -20; r >= -100; r -= 20) {
+        ctx.strokeStyle = "#334155";
+        ctx.beginPath();
+        ctx.moveTo(left, y(r));
+        ctx.lineTo(right, y(r));
+        ctx.stroke();
+
+        ctx.fillStyle = "#94a3b8";
+        ctx.fillText(r + " dBm", 3, y(r) + 4);
+    }
+
+    for (let i = 0; i <= 8; i++) {
+        const f = minFreq +
+            (maxFreq - minFreq) * i / 8;
+
+        ctx.fillStyle = "#94a3b8";
+        ctx.textAlign = "center";
+        ctx.fillText(
+            Math.round(f),
+            x(f),
+            bottom + 22
+        );
+    }
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(left, top, right-left, bottom-top);
+    ctx.clip();
+
+    networks.forEach((ap, i) => {
+        const color = colors[i % colors.length];
+
+        const start = x(ap.lower_mhz);
+        const end = x(ap.upper_mhz);
+        const peak = y(ap.rssi);
+
+        ctx.fillStyle = color + "25";
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2;
+
+        ctx.fillRect(
+            start, peak, end-start, bottom-peak
+        );
+
+        ctx.strokeRect(
+            start, peak, end-start, bottom-peak
+        );
+
+        ctx.fillStyle = color;
+        ctx.textAlign = "center";
+
+        ctx.fillText(
+            "AP" + ap.ap_id + " / CH" + ap.channel,
+            (start + end) / 2,
+            Math.max(top + 13, peak - 8)
+        );
+    });
+
+    ctx.restore();
+    ctx.textAlign = "left";
+}
+
+function fillTable(id, rows) {
+    const tbody = document.getElementById(id);
+    tbody.replaceChildren();
+
+    rows.forEach(values => {
+        const tr = document.createElement("tr");
+
+        values.forEach(value => {
+            const td = document.createElement("td");
+            td.textContent = value ?? "--";
+            tr.appendChild(td);
+        });
+
+        tbody.appendChild(tr);
+    });
+}
+
+async function scan() {
+    const button = document.getElementById("scanButton");
+    const status = document.getElementById("status");
+
+    button.disabled = true;
+    status.textContent = "Scanning networks...";
+
+    try {
+        const response = await fetch("/api/scan", {
+            method: "POST"
+        });
+
+        if (!response.ok) {
+            throw new Error("HTTP " + response.status);
+        }
+
+        const data = await response.json();
+
+        document.getElementById("detected").textContent =
+            data.summary.detected;
+
+        document.getElementById("analyzed").textContent =
+            data.summary.analyzed;
+
+        document.getElementById("overlaps").textContent =
+            data.summary.overlap_pairs;
+
+        document.getElementById("skipped").textContent =
+            data.summary.skipped;
+
+        drawSpectrum(
+            "chart24",
+            data.networks.filter(
+                ap => ap.band === "2.4 GHz"
+            ),
+            2400, 2500
+        );
+
+        drawSpectrum(
+            "chart5",
+            data.networks.filter(
+                ap => ap.band === "5 GHz"
+            ),
+            5150, 5850
+        );
+
+        fillTable(
+            "networkTable",
+            data.scan_results.map(ap => [
+                "AP" + ap.ap_id,
+                ap.band,
+                ap.channel,
+                ap.width_mhz,
+                ap.rssi,
+                ap.snr,
+                data.skipped_ap_ids.includes(ap.ap_id)
+                    ? "Skipped" : "Analyzed"
+            ])
+        );
+
+        fillTable(
+            "overlapTable",
+            data.overlaps.map(pair => [
+                "AP" + pair.ap_a,
+                "AP" + pair.ap_b,
+                pair.overlap_mhz + " MHz",
+                pair.overlap_a_percent + "%",
+                pair.overlap_b_percent + "%"
+            ])
+        );
+
+        status.textContent =
+            "Scan completed: " +
+            new Date(data.timestamp).toLocaleString();
+
+    } catch (error) {
+        status.textContent =
+            "Scan failed: " + error.message +
+            " (previous results may be stale)";
+    } finally {
+        button.disabled = false;
+    }
+}
+
+document.getElementById("scanButton")
+    .addEventListener("click", scan);
+</script>
+
+</body>
+</html>
