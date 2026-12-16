@@ -1,5 +1,9 @@
 from itertools import combinations
 
+from .channel_decoder import (
+    resolve_24ghz_40mhz,
+)
+
 
 BLOCKS_5GHZ_80 = [
     (36, 40, 44, 48),
@@ -24,6 +28,18 @@ def get_frequency_range(ap):
             2484 if channel == 14
             else 2407 + 5 * channel
         )
+
+    elif band == "2.4 GHz" and width == 40:
+
+        resolved = resolve_24ghz_40mhz(
+            channel,
+            ap.get("secondary_offset"),
+        )
+
+        if resolved is None:
+            return None
+
+        center = resolved["center_mhz"]
 
     elif band == "5 GHz" and width == 20:
         center = 5000 + 5 * channel
