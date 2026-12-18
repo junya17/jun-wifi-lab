@@ -1,7 +1,7 @@
 from threading import Lock
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from jun_wifi_lab.core.snapshot import SnapshotManager
 from jun_wifi_lab.core.recommendation import recommend_channels
@@ -37,6 +37,8 @@ snapshot_manager = SnapshotManager(
 
 
 class RecommendationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     snapshot_id: UUID
     exclude_ap_id: int | None = Field(
         default=None,
