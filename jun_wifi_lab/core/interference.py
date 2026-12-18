@@ -24,6 +24,14 @@ def estimate_interference(
 ):
     """Estimate received power within overlapping bandwidth."""
 
+    # Validate RSSI before performing power conversion.
+    if type(rssi_dbm) not in (int, float):
+        raise ValueError("RSSI must be a number")
+
+    if not -150 <= rssi_dbm <= 0:
+        raise ValueError("RSSI must be between -150 and 0 dBm")
+
+
     if not all(math.isfinite(v) for v in (
         rssi_dbm,
         overlap_mhz,
