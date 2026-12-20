@@ -249,3 +249,57 @@ def intelligence_dashboard():
         / "static"
         / "intelligence.html"
     )
+
+
+# Temporal Intelligence
+
+from fastapi import Query
+from jun_wifi_lab.storage.history import HistoryStore
+from jun_wifi_lab.core.measurement import record_measurement
+
+
+def get_history_store():
+    return HistoryStore(
+        "data/live_history.sqlite3"
+    )
+
+
+@app.post("/api/history/record")
+def history_record():
+    if not measurement_lock.acquire(blocking=False):
+        raise HTTPException(
+            409, "Measurement in progress"
+        )
+
+    try:
+        return record_measurement(
+            get_history_store()
+        )
+
+    except Exception as exc:
+        raise HTTPException(
+            503, "History measurement failed"
+        ) from exc
+
+    finally:
+        measurement_lock.release()
+
+
+@app.get("/api/history")
+def history_list(
+    limit: int = Query(default=100, ge=1, le=10000),
+):
+    try:
+        records = get_history_store().recent(
+            limit=limit
+        )
+
+        return {
+            "count": len(records),
+            "measurements": records,
+        }
+
+    except Exception as exc:
+        raise HTTPException(
+            503, "History retrieval failed"
+        ) from exc
