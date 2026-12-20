@@ -1,5 +1,9 @@
 from itertools import combinations
 
+from .channel_decoder import (
+    resolve_24ghz_40mhz,
+)
+
 
 BLOCKS_5GHZ_80 = [
     (36, 40, 44, 48),
@@ -11,10 +15,22 @@ BLOCKS_5GHZ_80 = [
 ]
 
 
+# Supported nominal 5 GHz channels.
+# This is not a regulatory-domain validation.
+CHANNELS_5GHZ_20 = frozenset(
+    channel
+    for block in BLOCKS_5GHZ_80
+    for channel in block
+) | frozenset({165})
+
+
 def get_frequency_range(ap):
     band = ap["band"]
     channel = ap["channel"]
     width = ap["width_mhz"]
+
+    if type(channel) is not int:
+        return None
 
     if band == "2.4 GHz" and width == 20:
         if not 1 <= channel <= 14:
@@ -25,7 +41,22 @@ def get_frequency_range(ap):
             else 2407 + 5 * channel
         )
 
+    elif band == "2.4 GHz" and width == 40:
+
+        resolved = resolve_24ghz_40mhz(
+            channel,
+            ap.get("secondary_offset"),
+        )
+
+        if resolved is None:
+            return None
+
+        center = resolved["center_mhz"]
+
     elif band == "5 GHz" and width == 20:
+        if channel not in CHANNELS_5GHZ_20:
+            return None
+
         center = 5000 + 5 * channel
 
     elif band == "5 GHz" and width == 80:

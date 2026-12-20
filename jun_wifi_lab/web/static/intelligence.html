@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JUN WiFi Lab - Channel Intelligence</title>
+
+<style>
+* { box-sizing: border-box; }
+
+body {
+    background: #0f172a;
+    color: #e2e8f0;
+    font-family: system-ui, sans-serif;
+    max-width: 1200px;
+    margin: auto;
+    padding: 24px;
+}
+
+h1 { color: #38bdf8; margin-bottom: 4px; }
+h2 { font-size: 19px; }
+a { color: #38bdf8; }
+nav { display: flex; gap: 20px; flex-wrap: wrap; }
+
+button, select {
+    font: inherit;
+    padding: 12px 18px;
+    border-radius: 8px;
+}
+
+button {
+    background: #0284c7;
+    color: white;
+    border: none;
+    cursor: pointer;
+}
+
+button:disabled, select:disabled {
+    opacity: .5;
+    cursor: not-allowed;
+}
+
+select {
+    background: #0f172a;
+    color: #e2e8f0;
+    border: 1px solid #475569;
+    width: 100%;
+    margin: 10px 0;
+}
+
+.cards {
+    display: grid;
+    grid-template-columns:
+        repeat(auto-fit, minmax(140px, 1fr));
+    gap: 16px;
+    margin: 20px 0;
+}
+
+.card, .panel {
+    background: #1e293b;
+    border: 1px solid #334155;
+    border-radius: 12px;
+    padding: 20px;
+}
+
+.panel {
+    margin: 20px 0;
+    overflow-x: auto;
+}
+
+.value {
+    font-size: 30px;
+    font-weight: bold;
+    color: #38bdf8;
+}
+
+.label {
+    font-size: 13px;
+    color: #94a3b8;
+}
+
+.hero {
+    font-size: 48px;
+    color: #22c55e;
+    font-weight: bold;
+    margin: 10px 0;
+}
+
+.warning { color: #fbbf24; }
+.error { color: #fb7185; }
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+td, th {
+    padding: 12px;
+    text-align: left;
+    border-bottom: 1px solid #334155;
+    white-space: nowrap;
+}
+
+th {
+    color: #94a3b8;
+    font-size: 13px;
+}
+
+.rank-row { margin: 20px 0; }
+
+.rank-label {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 8px;
+}
+
+.track {
+    background: #0f172a;
+    height: 16px;
+    border-radius: 8px;
+    overflow: hidden;
+}
+
+.bar {
+    height: 100%;
+    background: #38bdf8;
+    border-radius: 8px;
+}
+
+.bar.best { background: #22c55e; }
+
+#status { color: #94a3b8; }
+#status.error { color: #fb7185; }
+
+[hidden] { display: none !important; }
+</style>
+</head>
+
+<body>
+
+<nav>
+    <a href="/dashboard">Dashboard</a>
+    <a href="/scanner">Scanner</a>
+    <a href="/intelligence">Channel Intelligence</a>
+</nav>
+
+<h1>JUN WiFi Lab</h1>
+<p class="label">CHANNEL INTELLIGENCE</p>
+
+<button id="scanButton">Scan Networks</button>
+
+<p id="status" role="status">Ready to scan</p>
+<p id="snapshotStatus" class="label"></p>
+
+<div class="cards">
+    <div class="card">
+        <div class="label">Detected APs</div>
+        <div class="value" id="detected">--</div>
+    </div>
+
+    <div class="card">
+        <div class="label">Analyzed APs</div>
+        <div class="value" id="analyzed">--</div>
+    </div>
+
+    <div class="card">
+        <div class="label">Coverage</div>
+        <div class="value" id="coverage">--</div>
+    </div>
+
+    <div class="card">
+        <div class="label">Skipped APs</div>
+        <div class="value" id="skipped">--</div>
+    </div>
+</div>
+
+<div class="panel">
+    <h2>Access Point Selection</h2>
+
+    <label for="apSelect">
+        Exclude your own 2.4 GHz access point
+    </label>
+
+    <select id="apSelect" disabled>
+        <option value="">No exclusion</option>
+    </select>
+
+    <p class="label">
+        Verify AP identity manually.
+        AP IDs are temporary and specific to each scan.
+    </p>
+
+    <button id="analyzeButton" disabled>
+        Analyze Channels
+    </button>
+</div>
+
+<section id="results" hidden>
+
+    <div class="panel">
+        <div class="label">LOWEST ESTIMATED OVERLAP POWER</div>
+        <div class="hero" id="recommended">--</div>
+        <p>2.4 GHz / 20 MHz</p>
+        <p id="warning" class="warning"></p>
+    </div>
+
+    <div class="panel">
+        <h2>Channel Ranking</h2>
+
+        <p class="label">
+            Relative estimated power compared with
+            the highest-power candidate.
+            Lower is better.
+        </p>
+
+        <div id="rankingChart"></div>
+    </div>
+
+    <div class="panel">
+        <h2>Detailed Analysis</h2>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>Rank</th>
+                    <th>Channel</th>
+                    <th>Power</th>
+                    <th>Ratio to Best</th>
+                    <th>Delta</th>
+                    <th>Overlapping APs</th>
+                </tr>
+            </thead>
+            <tbody id="rankingTable"></tbody>
+        </table>
+    </div>
+
+    <div class="panel">
+        <h2>Model Limitations</h2>
+        <ul id="limitations"></ul>
+    </div>
+
+</section>
+
+<div class="panel">
+    <h2>Detected Networks</h2>
+
+    <table>
+        <thead>
+            <tr>
+                <th>AP</th>
+                <th>Band</th>
+                <th>Channel</th>
+                <th>Width</th>
+                <th>RSSI</th>
+            </tr>
+        </thead>
+        <tbody id="networkTable"></tbody>
+    </table>
+</div>
+
+<p class="label">
+    Local processing. RSSI-based estimation.
+    Not a measured RF spectrum or airtime analysis.
+</p>
+
+<script>
+"use strict";
+
+const $ = id => document.getElementById(id);
+
+let snapshot = null;
+let busy = false;
+
+function fmt(value, digits = 2) {
+    return Number.isFinite(value)
+        ? value.toFixed(digits)
+        : "N/A";
+}
+
+function setStatus(message, error = false) {
+    $("status").textContent = message;
+    $("status").classList.toggle("error", error);
+}
+
+function remainingSeconds() {
+    if (!snapshot) return 0;
+
+    return Math.max(
+        0,
+        Math.ceil(
+            (snapshot.expiresAt - performance.now()) / 1000
+        )
+    );
+}
+
+function updateControls() {
+    const remaining = remainingSeconds();
+    const valid = snapshot !== null && remaining > 0;
+
+    $("scanButton").disabled = busy;
+    $("apSelect").disabled = busy || !valid;
+    $("analyzeButton").disabled = busy || !valid;
+
+    if (snapshot) {
+        $("snapshotStatus").textContent = valid
+            ? "Snapshot remaining: " + remaining + " s"
+            : "Snapshot expired. Scan again.";
+
+        if (!valid) {
+            $("results").hidden = true;
+            clearMetrics();
+        }
+    }
+}
+
+function clearMetrics() {
+    $("analyzed").textContent = "--";
+    $("coverage").textContent = "--";
+    $("skipped").textContent = "--";
+}
+
+function fillTable(id, rows) {
+    const tbody = $(id);
+    tbody.replaceChildren();
+
+    rows.forEach(values => {
+        const tr = document.createElement("tr");
+
+        values.forEach(value => {
+            const td = document.createElement("td");
+            td.textContent = value ?? "--";
+            tr.appendChild(td);
+        });
+
+        tbody.appendChild(tr);
+    });
+}
+
+async function post(path, payload) {
+    const options = { method: "POST" };
+
+    if (payload !== undefined) {
+        options.headers = {
+            "Content-Type": "application/json"
+        };
+
+        options.body = JSON.stringify(payload);
+    }
+
+    const response = await fetch(path, options);
+
+    if (!response.ok) {
+        const error = new Error("HTTP " + response.status);
+        error.status = response.status;
+        throw error;
+    }
+
+    return response.json();
+}
+
+async function scan() {
+    if (busy) return;
+
+    busy = true;
+    snapshot = null;
+
+    $("results").hidden = true;
+    $("detected").textContent = "--";
+    $("snapshotStatus").textContent = "";
+    $("networkTable").replaceChildren();
+    $("apSelect").replaceChildren(
+        new Option("No exclusion", "")
+    );
+
+    clearMetrics();
+    updateControls();
+    setStatus("Scanning networks...");
+
+    const startedAt = performance.now();
+
+    try {
+        const data = await post("/api/scan");
+
+        snapshot = {
+            id: data.snapshot_id,
+            expiresAt: startedAt +
+                data.snapshot_ttl_seconds * 1000
+        };
+
+        $("detected").textContent = data.summary.detected;
+
+        fillTable(
+            "networkTable",
+            data.scan_results.map(ap => [
+                "AP " + ap.ap_id,
+                ap.band,
+                ap.channel,
+                ap.width_mhz + " MHz",
+                ap.rssi + " dBm"
+            ])
+        );
+
+        data.scan_results
+            .filter(ap => ap.band === "2.4 GHz")
+            .forEach(ap => {
+                $("apSelect").appendChild(
+                    new Option(
+                        "AP " + ap.ap_id +
+                        " / CH " + ap.channel +
+                        " / " + ap.rssi + " dBm",
+                        String(ap.ap_id)
+                    )
+                );
+            });
+
+        setStatus(
+            "Scan completed: " +
+            new Date(data.timestamp).toLocaleString()
+        );
+
+    } catch (error) {
+        snapshot = null;
+        setStatus("Scan failed: " + error.message, true);
+
+    } finally {
+        busy = false;
+        updateControls();
+    }
+}
+
+function renderRanking(data) {
+    $("rankingChart").replaceChildren();
+
+    data.ranking.forEach(item => {
+        const row = document.createElement("div");
+        row.className = "rank-row";
+
+        const label = document.createElement("div");
+        label.className = "rank-label";
+
+        const channel = document.createElement("strong");
+        channel.textContent =
+            "#" + item.rank + " / CH " + item.channel;
+
+        const power = document.createElement("span");
+        power.textContent =
+            fmt(item.total_interference_dbm) + " dBm";
+
+        label.append(channel, power);
+
+        const track = document.createElement("div");
+        track.className = "track";
+
+        const bar = document.createElement("div");
+        bar.className = "bar";
+
+        if (data.recommended_channels.includes(item.channel)) {
+            bar.classList.add("best");
+        }
+
+        const percent = Math.max(
+            0,
+            Math.min(100, item.relative_power_percent)
+        );
+
+        bar.style.width = percent + "%";
+
+        track.appendChild(bar);
+        row.append(label, track);
+        $("rankingChart").appendChild(row);
+    });
+
+    fillTable(
+        "rankingTable",
+        data.ranking.map(item => [
+            item.rank,
+            "CH " + item.channel,
+            fmt(item.total_interference_dbm) + " dBm",
+            fmt(item.power_ratio_to_best) + "x",
+            fmt(item.difference_from_best_db) + " dB",
+            item.overlapping_count
+        ])
+    );
+}
+
+function renderResults(data) {
+    $("analyzed").textContent = data.analyzed_ap_count;
+
+    $("coverage").textContent =
+        data.coverage_percent === null
+            ? "N/A"
+            : fmt(data.coverage_percent, 1) + "%";
+
+    $("skipped").textContent =
+        data.skipped_ap_ids.length;
+
+    $("recommended").textContent =
+        data.recommended_channels.length
+            ? data.recommended_channels
+                .map(ch => "CH " + ch).join(" / ")
+            : "Undetermined";
+
+    const warnings = [];
+
+    if (data.skipped_ap_ids.length) {
+        warnings.push(
+            "Incomplete coverage. Skipped APs: " +
+            data.skipped_ap_ids.join(", ")
+        );
+    }
+
+    if (data.eligible_ap_count === 0) {
+        warnings.push("No eligible AP data.");
+    }
+
+    if (data.excluded_ap_id === null) {
+        warnings.push(
+            "No AP excluded. Your own AP may be included."
+        );
+    }
+
+    if (data.ranking.some(
+        item => item.total_interference_mw === 0
+    )) {
+        warnings.push(
+            "Zero estimated overlap does not mean zero interference."
+        );
+    }
+
+    $("warning").textContent = warnings.join(" ");
+
+    $("limitations").replaceChildren();
+
+    data.limitations.forEach(message => {
+        const li = document.createElement("li");
+        li.textContent = message;
+        $("limitations").appendChild(li);
+    });
+
+    renderRanking(data);
+
+    $("results").hidden = false;
+}
+
+async function analyze() {
+    if (busy || !snapshot || remainingSeconds() === 0) {
+        return;
+    }
+
+    busy = true;
+
+    $("results").hidden = true;
+    clearMetrics();
+    updateControls();
+    setStatus("Analyzing saved snapshot...");
+
+    const snapshotId = snapshot.id;
+    const selected = $("apSelect").value;
+
+    try {
+        const data = await post("/api/recommendation", {
+            snapshot_id: snapshotId,
+            exclude_ap_id: selected
+                ? Number(selected)
+                : null
+        });
+
+        if (data.snapshot_id !== snapshotId) {
+            throw new Error("Snapshot mismatch");
+        }
+
+        if (remainingSeconds() === 0) {
+            throw new Error("Snapshot expired");
+        }
+
+        renderResults(data);
+        setStatus("Channel analysis completed.");
+
+    } catch (error) {
+        if (error.status === 404) {
+            snapshot = null;
+            $("snapshotStatus").textContent =
+                "Snapshot unavailable. Scan again.";
+        }
+
+        setStatus(
+            "Analysis failed: " + error.message,
+            true
+        );
+
+    } finally {
+        busy = false;
+        updateControls();
+    }
+}
+
+$("scanButton").addEventListener("click", scan);
+$("analyzeButton").addEventListener("click", analyze);
+
+$("apSelect").addEventListener("change", () => {
+    $("results").hidden = true;
+    clearMetrics();
+    setStatus("AP selection changed. Analyze again.");
+});
+
+setInterval(updateControls, 1000);
+updateControls();
+</script>
+
+</body>
+</html>

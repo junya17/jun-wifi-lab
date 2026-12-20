@@ -1,5 +1,9 @@
 import CoreWLAN
 
+from ..core.channel_decoder import (
+    decode_secondary_offset,
+)
+
 BAND_MAP = {
     1: "2.4 GHz",
     2: "5 GHz",
@@ -48,8 +52,19 @@ def scan_wifi():
         rssi = network.rssiValue()
         noise = network.noiseMeasurement()
 
+        secondary_offset = None
+
+        if (
+            channel.channelBand() == 1
+            and channel.channelWidth() == 2
+        ):
+            secondary_offset = decode_secondary_offset(
+                str(channel)
+            )
+
         results.append({
             "ap_id": len(results) + 1,
+            "secondary_offset": secondary_offset,
             "rssi": rssi,
             "noise": noise,
             "snr": rssi - noise if noise != 0 else None,

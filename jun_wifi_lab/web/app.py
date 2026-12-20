@@ -1,4 +1,10 @@
 from threading import Lock
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from jun_wifi_lab.core.snapshot import SnapshotManager
+from jun_wifi_lab.core.recommendation import recommend_channels
 
 from fastapi import FastAPI, HTTPException
 
@@ -20,17 +26,32 @@ from jun_wifi_lab.core.speed import (
 
 app = FastAPI(
     title="JUN WiFi Lab",
-    version="0.3.0",
+    version="0.4.0",
 )
 
 measurement_lock = Lock()
+snapshot_manager = SnapshotManager(
+    ttl_seconds=300,
+    max_snapshots=32,
+)
+
+
+class RecommendationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    snapshot_id: UUID
+    exclude_ap_id: int | None = Field(
+        default=None,
+        gt=0,
+        strict=True,
+    )
 
 
 @app.get("/")
 def root():
     return {
         "application": "JUN WiFi Lab",
-        "version": "0.3.0",
+        "version": "0.4.0",
         "status": "running",
     }
 
@@ -152,7 +173,11 @@ def scan():
                 band_counts.get(band, 0) + 1
             )
 
+        snapshot_id = snapshot_manager.create(networks)
+
         return {
+            "snapshot_id": snapshot_id,
+            "snapshot_ttl_seconds": snapshot_manager.ttl_seconds,
             "timestamp": datetime.now(
                 timezone.utc
             ).isoformat(),
@@ -180,4 +205,47 @@ def scan():
 def scanner_dashboard():
     return FileResponse(
         Path(__file__).parent / "static" / "scanner.html"
+    )
+
+
+@app.post("/api/recommendation")
+def recommendation(request: RecommendationRequest):
+
+    networks = snapshot_manager.get(
+        str(request.snapshot_id)
+    )
+
+    if networks is None:
+        raise HTTPException(
+            404,
+            "Snapshot not found or expired",
+        )
+
+    try:
+        result = recommend_channels(
+            networks=networks,
+            channels=(1, 6, 11),
+            band="2.4 GHz",
+            width_mhz=20,
+            exclude_ap_id=request.exclude_ap_id,
+        )
+
+    except ValueError as exc:
+        raise HTTPException(
+            422,
+            "Invalid recommendation parameters",
+        ) from exc
+
+    return {
+        "snapshot_id": str(request.snapshot_id),
+        **result,
+    }
+
+
+@app.get("/intelligence")
+def intelligence_dashboard():
+    return FileResponse(
+        Path(__file__).parent
+        / "static"
+        / "intelligence.html"
     )

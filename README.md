@@ -1,6 +1,6 @@
 # JUN WiFi Lab
 
-![Version](https://img.shields.io/badge/version-0.3.0-blue)
+![Version](https://img.shields.io/badge/version-0.4.0-blue)
 ![Platform](https://img.shields.io/badge/platform-macOS-lightgrey)
 ![Python](https://img.shields.io/badge/Python-3.11+-blue)
 ![Tests](https://github.com/junya17/jun-wifi-lab/actions/workflows/tests.yml/badge.svg)
@@ -36,6 +36,19 @@ CoreWLAN, and FastAPI.
 - Partial and full bandwidth overlap analysis
 - Overlap percentage calculation
 
+### Intelligent Channel Analyzer
+
+- RSSI-based overlapping-channel power estimation
+- Linear power aggregation in milliwatts
+- Co-primary, full, and partial overlap classification
+- Experimental 2.4 GHz HT40 channel decoding
+- Channel interference ranking
+- Channel recommendations for 2.4 GHz channels 1, 6, and 11
+- Manual exclusion of a verified access point
+- Analysis coverage reporting
+- Recommendation suppression when analysis is incomplete
+- Thread-safe, temporary scan snapshot management
+
 ### Network Performance
 
 - Local and internet latency measurement
@@ -68,6 +81,34 @@ CoreWLAN, and FastAPI.
               |
         Web Dashboard
 
+## Mathematical Model
+
+The channel intelligence engine estimates nominal
+overlapping-channel power using received signal strength
+and frequency overlap.
+
+Received power:
+
+    P_mW = 10 ** (RSSI_dBm / 10)
+
+Estimated overlapping power:
+
+    P_overlap = P_mW * (overlap_MHz / bandwidth_MHz)
+
+Aggregate overlapping power:
+
+    P_total = sum(P_overlap)
+
+Conversion back to dBm:
+
+    P_dBm = 10 * log10(P_total)
+
+The model assumes uniform power distribution across
+nominal channel bandwidth.
+
+These calculations estimate potential overlapping power,
+not measured interference or actual channel utilization.
+
 ## Requirements
 
 - macOS
@@ -93,6 +134,7 @@ CoreWLAN, and FastAPI.
 
 - Dashboard: http://127.0.0.1:8000/dashboard
 - Scanner: http://127.0.0.1:8000/scanner
+- Channel Intelligence: http://127.0.0.1:8000/intelligence
 - API documentation: http://127.0.0.1:8000/docs
 
 ## REST API
@@ -104,7 +146,32 @@ CoreWLAN, and FastAPI.
 | GET | /api/quality | Network quality |
 | POST | /api/ping | Latency measurement |
 | POST | /api/speed | Speed measurement |
-| POST | /api/scan | Wireless scanning and overlap analysis |
+| POST | /api/scan | Wireless scanning, overlap analysis, and snapshot creation |
+| POST | /api/recommendation | Snapshot-based channel recommendations |
+
+### Channel Recommendation
+
+First, create a scan snapshot:
+
+    curl -X POST http://127.0.0.1:8000/api/scan
+
+Use the returned snapshot_id to request a recommendation:
+
+    curl -X POST http://127.0.0.1:8000/api/recommendation \
+        -H 'Content-Type: application/json' \
+        -d '{"snapshot_id":"YOUR_SNAPSHOT_ID","exclude_ap_id":null}'
+
+The recommendation engine evaluates channels 1, 6,
+and 11 in the 2.4 GHz band at 20 MHz.
+
+An access point can be excluded using its verified
+AP ID from the same scan snapshot.
+
+Expired or unknown snapshots return HTTP 404.
+Invalid recommendation parameters return HTTP 422.
+
+Recommendations are based on estimated overlapping
+power, not directly measured interference.
 
 ## Testing
 
@@ -113,14 +180,16 @@ CoreWLAN, and FastAPI.
 
 The test suite covers signal calculations,
 MCS calculations, quality classification,
-channel overlap analysis, and mocked scanner APIs.
+channel overlap analysis, interference estimation,
+HT40 decoding, overlap classification, channel diagnostics,
+recommendation logic, snapshot management, and mocked APIs.
 
 GitHub Actions runs automated tests on macOS.
 
 ## Roadmap
 
 - Extended channel bandwidth support
-- Advanced channel analysis
+- Airtime-aware channel analysis
 - OFDM and QAM simulation
 - Signal and noise simulation
 - Indoor wireless heatmaps
@@ -140,6 +209,17 @@ GitHub Actions runs automated tests on macOS.
 - Channel visualization represents nominal bandwidth,
   not a measured RF spectrum.
 - Channel overlap does not establish actual interference.
+- HT40 secondary-channel decoding relies on experimental
+  parsing of CoreWLAN channel descriptions.
+- The recommendation engine currently evaluates
+  2.4 GHz channels 1, 6, and 11 at 20 MHz.
+- Actual airtime and interference are not measured.
+- Channel recommendations do not guarantee improved throughput.
+- Access point identity must be verified manually.
+- Scan snapshots expire after 300 seconds.
+- Snapshot storage is limited to 32 entries.
+- Snapshots are stored in process-local memory and are
+  not shared between server processes.
 - Quality thresholds are heuristic.
 - PHY calculations assume full-band Wi-Fi 6 transmission.
 - Speed tests depend on external measurement servers.
@@ -152,6 +232,9 @@ The scanner does not collect or store SSIDs or BSSIDs
 in its application-level results.
 
 Access point IDs are temporary and specific to each scan.
+
+Scan snapshots are stored temporarily in memory
+and are not persisted to disk.
 
 Speed tests communicate with Cloudflare measurement
 servers using generated test data.
