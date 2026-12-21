@@ -338,6 +338,11 @@ input[type="checkbox"] {
         AUTO SCALE
     </label>
     <label>
+        <input type="checkbox" id="rssiFocus">
+        RSSI FOCUS
+    </label>
+
+    <label>
         <input type="checkbox"
             id="anomalyOverlay" checked>
         ANOMALY OVERLAY
@@ -359,7 +364,7 @@ input[type="checkbox"] {
     <h2>01 / SIGNAL TELEMETRY</h2>
     <canvas id="signalChart"></canvas>
     <span style="color:#00e5a0">━ RSSI</span>
-    <span style="color:#38bdf8">━ NOISE</span>
+    <span id="noiseLegend" style="color:#38bdf8">━ NOISE</span>
 </section>
 
 <section class="panel">
@@ -673,6 +678,12 @@ function drawAnomalyOverlay(id, ctx, geometry) {
 
         const isGap = event.type === "DATA_GAP";
 
+        if (id === "signalChart"
+            && $("rssiFocus").checked
+            && event.type === "NOISE_SPIKE") {
+            continue;
+        }
+
         if (!isGap) {
             if (
                 id === "snrChart"
@@ -933,11 +944,30 @@ function chartBounds(keys, fallbackMin, fallbackMax) {
     ];
 }
 
+
 function renderCharts() {
-    drawChart("signalChart", [
-        {key: "rssi", color: "#00e5a0"},
-        {key: "noise", color: "#38bdf8"}
-    ], ...chartBounds(["rssi", "noise"], -150, 0));
+    const focus = $("rssiFocus").checked;
+
+    const series = [
+        {key: "rssi", color: "#00e5a0"}
+    ];
+
+    if (!focus) {
+        series.push(
+            {key: "noise", color: "#38bdf8"}
+        );
+    }
+
+    $("noiseLegend").hidden = focus;
+
+    drawChart(
+        "signalChart",
+        series,
+        ...chartBounds(
+            series.map(item => item.key),
+            -150, 0
+        )
+    );
 
     drawChart("snrChart", [
         {key: "snr", color: "#38bdf8"}
@@ -1380,6 +1410,10 @@ $("anomalyFilter").addEventListener(
 );
 
 $("anomalyOverlay").addEventListener(
+    "change", renderCharts
+);
+
+$("rssiFocus").addEventListener(
     "change", renderCharts
 );
 
