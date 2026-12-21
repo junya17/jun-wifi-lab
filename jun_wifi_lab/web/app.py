@@ -6,6 +6,10 @@ from pydantic import BaseModel, ConfigDict, Field
 from jun_wifi_lab.core.snapshot import SnapshotManager
 from jun_wifi_lab.core.recommendation import recommend_channels
 
+import asyncio
+import logging
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, HTTPException
 
 from jun_wifi_lab.core.analyzer import analyze_wifi
@@ -24,7 +28,23 @@ from jun_wifi_lab.core.speed import (
     evaluate_speed,
 )
 
+@asynccontextmanager
+async def lifespan(app):
+    try:
+        yield
+    finally:
+        stopped = await asyncio.to_thread(
+            monitor_scheduler.stop
+        )
+
+        if not stopped:
+            logging.getLogger(__name__).error(
+                "Monitor shutdown timed out"
+            )
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="JUN WiFi Lab",
     version="0.4.0",
 )
@@ -303,3 +323,55 @@ def history_list(
         raise HTTPException(
             503, "History retrieval failed"
         ) from exc
+
+
+# Background monitoring
+
+from jun_wifi_lab.core.scheduler import MeasurementScheduler
+
+
+def scheduled_measurement():
+    if not measurement_lock.acquire(blocking=False):
+        return
+
+    try:
+        record_measurement(get_history_store())
+    finally:
+        measurement_lock.release()
+
+
+monitor_scheduler = MeasurementScheduler(
+    scheduled_measurement,
+    interval=30,
+)
+
+
+@app.post("/api/monitor/start")
+def monitor_start():
+    if not monitor_scheduler.start():
+        raise HTTPException(
+            409, "Monitor already running"
+        )
+
+    return {
+        "running": True,
+        "interval": monitor_scheduler.interval,
+    }
+
+
+@app.post("/api/monitor/stop")
+def monitor_stop():
+    if not monitor_scheduler.stop():
+        raise HTTPException(
+            503, "Monitor stop timed out"
+        )
+
+    return {"running": False}
+
+
+@app.get("/api/monitor/status")
+def monitor_status():
+    return {
+        "running": monitor_scheduler.running,
+        "interval": monitor_scheduler.interval,
+    }
