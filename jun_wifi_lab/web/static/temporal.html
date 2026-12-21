@@ -1,0 +1,1606 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JUN WiFi Lab | Temporal Intelligence</title>
+
+<style>
+:root {
+    color-scheme: dark;
+    --bg: #080d12;
+    --panel: #0c171b;
+    --border: #1c373b;
+    --green: #00e5a0;
+    --cyan: #38bdf8;
+    --muted: #829b9e;
+    --red: #ff637d;
+    --yellow: #fbbf24;
+}
+
+* { box-sizing: border-box; }
+
+body {
+    background: var(--bg);
+    color: var(--green);
+    font-family: "SF Mono", Menlo, Monaco, monospace;
+    max-width: 1400px;
+    margin: auto;
+    padding: 24px;
+}
+
+h1 {
+    font-size: clamp(22px, 4vw, 36px);
+    letter-spacing: 3px;
+    margin-bottom: 8px;
+}
+
+h2 {
+    font-size: 14px;
+    letter-spacing: 2px;
+    font-weight: normal;
+}
+
+a {
+    color: var(--cyan);
+    text-decoration: none;
+}
+
+a:hover { text-decoration: underline; }
+
+nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 20px;
+    margin: 24px 0;
+    font-size: 13px;
+}
+
+.terminal {
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+}
+
+.titlebar {
+    background: #101b20;
+    padding: 12px 16px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.dot {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+}
+
+.red { background: #ff5f57; }
+.yellow { background: #febc2e; }
+.green { background: #28c840; }
+
+.window-title {
+    margin-left: auto;
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.content { padding: 20px; }
+
+.muted {
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.cards {
+    display: grid;
+    grid-template-columns:
+        repeat(auto-fit, minmax(120px, 1fr));
+    gap: 12px;
+    margin: 20px 0;
+}
+
+.card, .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 16px;
+}
+
+.panel { margin: 16px 0; }
+
+.value {
+    font-size: 32px;
+    font-weight: bold;
+    margin: 10px 0;
+    font-variant-numeric: tabular-nums;
+}
+
+.controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    margin: 20px 0;
+}
+
+button {
+    font: inherit;
+    background: transparent;
+    color: var(--green);
+    border: 1px solid var(--green);
+    padding: 10px 18px;
+    border-radius: 4px;
+    cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+    background: var(--green);
+    color: var(--bg);
+}
+
+button:disabled {
+    opacity: .35;
+    cursor: not-allowed;
+}
+
+#stop {
+    color: var(--red);
+    border-color: var(--red);
+}
+
+#stop:hover:not(:disabled) {
+    background: var(--red);
+    color: var(--bg);
+}
+
+canvas {
+    display: block;
+    width: 100%;
+    height: 230px;
+}
+
+#logs {
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.8;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+#error {
+    color: var(--red);
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+
+@media (max-width: 600px) {
+    body { padding: 8px; }
+    .content { padding: 12px; }
+    .value { font-size: 25px; }
+}
+
+.range-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin: 16px 0;
+    font-size: 12px;
+}
+
+select {
+    font: inherit;
+    background: var(--panel);
+    color: var(--green);
+    border: 1px solid var(--border);
+    padding: 8px 12px;
+    border-radius: 4px;
+}
+
+input[type="checkbox"] {
+    accent-color: var(--green);
+}
+
+
+.anomaly-summary {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    margin: 16px 0;
+}
+.anomaly-stat {
+    border: 1px solid #1c373b;
+    padding: 12px;
+    border-radius: 5px;
+}
+.anomaly-stat strong {
+    display: block;
+    font-size: 24px;
+    margin-top: 8px;
+}
+.anomaly-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 4px;
+    border-bottom: 1px solid #1c373b;
+    font-size: 12px;
+}
+.anomaly-time {
+    color: #829b9e;
+    font-size: 11px;
+    margin-bottom: 5px;
+}
+#anomalyEvents {
+    max-height: 420px;
+    overflow-y: auto;
+}
+
+#backToLive {
+    border-color: #38bdf8;
+    color: #38bdf8;
+}
+.anomaly-row[role="button"] {
+    cursor: pointer;
+}
+.anomaly-row[role="button"]:hover,
+.anomaly-row[role="button"]:focus-visible {
+    background: #14272b;
+    outline: 1px solid #00e5a0;
+}
+</style>
+</head>
+
+<body>
+
+<div class="terminal">
+
+<div class="titlebar">
+    <span class="dot red"></span>
+    <span class="dot yellow"></span>
+    <span class="dot green"></span>
+    <span class="window-title">
+        junya@mac — wifi-lab
+    </span>
+</div>
+
+<div class="content">
+
+<h1>JUN / WIFI LAB_</h1>
+
+<div class="muted">
+    TEMPORAL INTELLIGENCE // v0.5.0
+</div>
+
+<nav>
+    <a href="/dashboard">[ DASHBOARD ]</a>
+    <a href="/scanner">[ SCANNER ]</a>
+    <a href="/intelligence">[ CHANNEL ]</a>
+    <a href="/temporal">[ TEMPORAL ]</a>
+</nav>
+
+<div class="controls">
+    <span id="status">CONNECTING...</span>
+    <button id="start" disabled>▶ START</button>
+    <button id="stop" disabled>■ STOP</button>
+</div>
+
+<div id="error" role="alert"></div>
+
+<div class="cards">
+
+    <div class="card">
+        <div class="muted">RSSI</div>
+        <div class="value" id="rssi">--</div>
+        <div class="muted">dBm</div>
+    </div>
+
+    <div class="card">
+        <div class="muted">NOISE</div>
+        <div class="value" id="noise">--</div>
+        <div class="muted">dBm</div>
+    </div>
+
+    <div class="card">
+        <div class="muted">SNR</div>
+        <div class="value" id="snr">--</div>
+        <div class="muted">dB</div>
+    </div>
+
+    <div class="card">
+        <div class="muted">INTERVAL</div>
+        <div class="value" id="interval">--</div>
+        <div class="muted">seconds</div>
+    </div>
+
+</div>
+
+<div class="muted" id="latest">No measurements</div>
+
+
+<div class="range-controls">
+    <label for="timeRange">TIME RANGE</label>
+
+    <select id="timeRange">
+        <option value="5">5 MIN</option>
+        <option value="15" selected>15 MIN</option>
+        <option value="60">1 HOUR</option>
+        <option value="360">6 HOURS</option>
+        <option value="1440">24 HOURS</option>
+        <option value="ALL">ALL (MAX 10000)</option>
+    </select>
+
+    <label>
+        <input type="checkbox" id="autoScale" checked>
+        AUTO SCALE
+    </label>
+    <label>
+        <input type="checkbox" id="rssiFocus">
+        RSSI FOCUS
+    </label>
+
+    <label>
+        <input type="checkbox"
+            id="anomalyOverlay" checked>
+        ANOMALY OVERLAY
+    </label>
+
+
+    <label>
+        <input type="checkbox" id="liveMode" checked>
+        LIVE MODE
+    </label>
+
+    <span class="muted" id="viewStatus">LIVE</span>
+
+    <span class="muted" id="sampleCount">0 SAMPLES</span>
+    <button id="backToLive" hidden>↩ BACK TO LIVE</button>
+</div>
+
+<section class="panel">
+    <h2>01 / SIGNAL TELEMETRY</h2>
+    <canvas id="signalChart"></canvas>
+    <p class="muted">
+        WHEEL: ZOOM / DRAG: PAN /
+        DOUBLE CLICK: RESET
+    </p>
+
+    <span style="color:#00e5a0">━ RSSI</span>
+    <span id="noiseLegend" style="color:#38bdf8">━ NOISE</span>
+</section>
+
+<section class="panel">
+    <h2>02 / SNR ANALYSIS</h2>
+    <canvas id="snrChart"></canvas>
+</section>
+
+<section class="panel">
+    <h2>03 / MONITOR HEALTH</h2>
+
+    <div class="cards">
+        <div class="card">
+            <div class="muted">TOTAL</div>
+            <div class="value" id="total">--</div>
+        </div>
+
+        <div class="card">
+            <div class="muted">SUCCESS</div>
+            <div class="value" id="success">--</div>
+        </div>
+
+        <div class="card">
+            <div class="muted">FAILED</div>
+            <div class="value" id="failure"
+                 style="color:#ff637d">--</div>
+        </div>
+
+        <div class="card">
+            <div class="muted">SKIPPED</div>
+            <div class="value" id="skipped"
+                 style="color:#fbbf24">--</div>
+        </div>
+    </div>
+
+    <div id="successRate">SUCCESS RATE: --</div>
+</section>
+
+<section class="panel">
+    <h2>04 / MEASUREMENT LOG</h2>
+    <div id="logs">Awaiting telemetry...</div>
+</section>
+
+<div class="muted">junya@wifi-lab ~ % ▋</div>
+
+</div>
+</div>
+
+
+<section class="panel">
+    <h2>05 / ANOMALY INTELLIGENCE</h2>
+
+    <div class="anomaly-summary">
+        <div class="anomaly-stat">
+            <span class="muted">EVENTS</span>
+            <strong id="anomalyCount"
+                style="color:#00e5a0">0</strong>
+        </div>
+        <div class="anomaly-stat">
+            <span class="muted">WARNINGS</span>
+            <strong id="anomalyWarnings"
+                style="color:#ff637d">0</strong>
+        </div>
+        <div class="anomaly-stat">
+            <span class="muted">INFO</span>
+            <strong id="anomalyInfo"
+                style="color:#38bdf8">0</strong>
+        </div>
+    </div>
+
+    <div class="range-controls">
+        <label for="anomalyFilter">EVENT FILTER</label>
+        <select id="anomalyFilter">
+            <option value="all">ALL EVENTS</option>
+            <option value="warning">WARNINGS</option>
+            <option value="signal" selected>
+                SIGNAL ONLY
+            </option>
+        </select>
+        <span id="anomalyVisible"
+            class="muted">0 EVENTS</span>
+    </div>
+
+    <div id="anomalyEvents">
+        Awaiting analysis...
+    </div>
+
+    <p class="muted">
+        ENGINE: RULE-BASED DETECTION
+    </p>
+</section>
+
+<script>
+"use strict";
+
+const $ = id => document.getElementById(id);
+
+let history = [];
+let anomalyEvents = [];
+let busy = false;
+let viewEnd = Date.now();
+let viewRange = "15";
+let inspectionWindow = null;
+let navigationBase = null;
+let pendingRefresh = false;
+let viewRevision = 0;
+
+const chartGeometry = new Map();
+const chartPointers = new Map();
+
+function setValue(id, value) {
+    $(id).textContent = value ?? "--";
+}
+
+async function request(url, method = "GET") {
+    const response = await fetch(url, {
+        method,
+        cache: "no-store",
+        signal: AbortSignal.timeout(15000)
+    });
+
+    if (!response.ok) {
+        throw new Error(
+            `${method} ${url}: HTTP ${response.status}`
+        );
+    }
+
+    return response.json();
+}
+
+function drawCrosshair(id, ctx, geometry) {
+    const pointer = chartPointers.get(id);
+
+    if (!pointer || !history.length) return;
+
+    const {
+        left, right, top, bottom,
+        first, span, min, max, series
+    } = geometry;
+
+    if (
+        pointer.x < left ||
+        pointer.x > right ||
+        pointer.y < top ||
+        pointer.y > bottom
+    ) return;
+
+    const target = first +
+        (pointer.x - left) /
+        (right - left) * span;
+
+    let nearest = null;
+    let distance = Infinity;
+
+    for (const row of history) {
+        const delta = Math.abs(
+            Date.parse(row.timestamp) - target
+        );
+
+        if (delta < distance) {
+            nearest = row;
+            distance = delta;
+        }
+    }
+
+    if (!nearest || distance > 15000) return;
+
+    const time = Date.parse(nearest.timestamp);
+    if (time < first || time > first + span) return;
+
+
+    const x = left +
+        (time - first) / span * (right - left);
+
+    ctx.save();
+
+    ctx.strokeStyle = "#fbbf24";
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 4]);
+
+    ctx.beginPath();
+    ctx.moveTo(x, top);
+    ctx.lineTo(x, bottom);
+    ctx.stroke();
+
+    const primary = nearest[series[0].key];
+
+    if (Number.isFinite(primary)) {
+        const y = bottom -
+            (primary - min) / (max - min)
+            * (bottom - top);
+
+        ctx.beginPath();
+        ctx.moveTo(left, y);
+        ctx.lineTo(right, y);
+        ctx.stroke();
+    }
+
+    ctx.setLineDash([]);
+
+    for (const item of series) {
+        const value = nearest[item.key];
+
+        if (!Number.isFinite(value)) continue;
+
+        const y = bottom -
+            (value - min) / (max - min)
+            * (bottom - top);
+
+        ctx.beginPath();
+        ctx.arc(x, y, 4, 0, Math.PI * 2);
+        ctx.fillStyle = item.color;
+        ctx.fill();
+    }
+
+    const lines = [
+        [
+            new Date(nearest.timestamp)
+                .toLocaleString("ja-JP"),
+            "#829b9e"
+        ],
+        ["SAMPLE ID: " + nearest.id, "#829b9e"],
+        [
+            "RSSI : " + (nearest.rssi ?? "--") + " dBm",
+            "#00e5a0"
+        ],
+        [
+            "NOISE: " + (nearest.noise ?? "--") + " dBm",
+            "#38bdf8"
+        ],
+        [
+            "SNR  : " + (nearest.snr ?? "--") + " dB",
+            "#fbbf24"
+        ]
+    ];
+
+    ctx.font = "11px Menlo, monospace";
+
+    const boxWidth = Math.max(
+        ...lines.map(
+            line => ctx.measureText(line[0]).width
+        )
+    ) + 20;
+
+    const boxHeight = lines.length * 17 + 12;
+
+    const boxX = Math.max(
+        left,
+        Math.min(x + 12, right - boxWidth)
+    );
+
+    const boxY = top + 8;
+
+    ctx.fillStyle = "#101e22";
+    ctx.fillRect(boxX, boxY, boxWidth, boxHeight);
+
+    ctx.strokeStyle = "#00e5a0";
+    ctx.strokeRect(boxX, boxY, boxWidth, boxHeight);
+
+    lines.forEach(([label, color], i) => {
+        ctx.fillStyle = color;
+        ctx.fillText(
+            label,
+            boxX + 10,
+            boxY + 17 + i * 17
+        );
+    });
+
+    ctx.restore();
+}
+
+
+
+function drawAnomalyOverlay(id, ctx, geometry) {
+    if (!$("anomalyOverlay").checked) return;
+
+    const {
+        left, right, top, bottom,
+        first, span, min, max
+    } = geometry;
+
+    const colors = {
+        SIGNAL_DROP: "#ff637d",
+        SIGNAL_RECOVERY: "#38bdf8",
+        LOW_SIGNAL: "#fbbf24",
+        LOW_SNR: "#ff637d",
+        NOISE_SPIKE: "#ff637d",
+        DATA_GAP: "#829b9e"
+    };
+
+    const samples = new Map(
+        history.map(row => [row.id, row])
+    );
+
+    ctx.save();
+
+    ctx.beginPath();
+    ctx.rect(
+        left, top,
+        right - left,
+        bottom - top
+    );
+    ctx.clip();
+
+    for (const event of anomalyEvents) {
+        const time = Date.parse(event.timestamp);
+
+        if (!Number.isFinite(time)) continue;
+        if (time < first || time > first + span) {
+            continue;
+        }
+
+        const sample = samples.get(event.sample_id);
+        if (!sample) continue;
+
+        const isGap = event.type === "DATA_GAP";
+
+        if (id === "signalChart"
+            && $("rssiFocus").checked
+            && event.type === "NOISE_SPIKE") {
+            continue;
+        }
+
+        if (!isGap) {
+            if (
+                id === "snrChart"
+                && event.type !== "LOW_SNR"
+            ) continue;
+
+            if (
+                id === "signalChart"
+                && event.type === "LOW_SNR"
+            ) continue;
+        }
+
+        const x = left
+            + (time - first) / span
+            * (right - left);
+
+        const color = colors[event.type]
+            || "#829b9e";
+
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1;
+        ctx.globalAlpha = 0.6;
+        ctx.setLineDash([4, 4]);
+
+        ctx.beginPath();
+        ctx.moveTo(x, top);
+        ctx.lineTo(x, bottom);
+        ctx.stroke();
+
+        ctx.globalAlpha = 1;
+        ctx.setLineDash([]);
+
+        if (isGap) continue;
+
+        const key = id === "snrChart"
+            ? "snr"
+            : event.type === "NOISE_SPIKE"
+                ? "noise"
+                : "rssi";
+
+        const value = sample[key];
+
+        if (!Number.isFinite(value)) continue;
+
+        const y = bottom
+            - (value - min) / (max - min)
+            * (bottom - top);
+
+        ctx.beginPath();
+        ctx.arc(x, y, 4.5, 0, Math.PI * 2);
+        ctx.fillStyle = color;
+        ctx.fill();
+    }
+
+    ctx.restore();
+}
+
+
+function drawChart(id, series, min, max) {
+    const canvas = $(id);
+    const width = canvas.clientWidth;
+    const height = canvas.clientHeight;
+
+    if (!width || !height) return;
+
+    const dpr = window.devicePixelRatio || 1;
+
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
+
+    const ctx = canvas.getContext("2d");
+
+    ctx.scale(dpr, dpr);
+
+    const left = 42;
+    const right = width - 12;
+    const top = 12;
+    const bottom = height - 30;
+
+    ctx.font = "10px Menlo, monospace";
+
+    for (let i = 0; i <= 5; i++) {
+        const y = top + (bottom - top) * i / 5;
+        const value = max - (max - min) * i / 5;
+
+        ctx.strokeStyle = "#1c373b";
+        ctx.setLineDash([3, 4]);
+        ctx.beginPath();
+        ctx.moveTo(left, y);
+        ctx.lineTo(right, y);
+        ctx.stroke();
+
+        ctx.fillStyle = "#829b9e";
+        ctx.fillText(value.toFixed(0), 4, y + 3);
+    }
+
+    const times = history.map(
+        row => Date.parse(row.timestamp)
+    );
+
+    const end = inspectionWindow ? inspectionWindow.end : viewEnd;
+
+    const first = inspectionWindow
+        ? inspectionWindow.start
+        : viewRange === "ALL"
+        ? Math.min(
+            times[0] ?? end - 60000,
+            end - 1000
+        )
+        : end - Number(viewRange) * 60000;
+
+    const span = Math.max(1, end - first);
+
+    chartGeometry.set(id, {
+        left, right, top, bottom,
+        first, span, min, max, series
+    });
+
+    const xAt = i =>
+        left + (times[i] - first) / span
+        * (right - left);
+
+    for (let i = 0; i <= 5; i++) {
+        const x = left + (right - left) * i / 5;
+
+        ctx.strokeStyle = "#1c373b";
+        ctx.beginPath();
+        ctx.moveTo(x, top);
+        ctx.lineTo(x, bottom);
+        ctx.stroke();
+    }
+
+    ctx.setLineDash([]);
+
+    const showDate = span >= 21600000 ||
+        new Date(first).toDateString() !==
+        new Date(end).toDateString();
+
+    const formatTime = value =>
+        new Date(value).toLocaleString("ja-JP", {
+            ...(showDate ? {
+                month: "2-digit",
+                day: "2-digit"
+            } : {}),
+            hour: "2-digit",
+            minute: "2-digit",
+            hour12: false
+        });
+
+    ctx.fillStyle = "#829b9e";
+
+    const ticks = width < 500 ? 2 : 5;
+
+    for (let i = 0; i <= ticks; i++) {
+        const ratio = i / ticks;
+        const label = formatTime(
+            first + span * ratio
+        );
+        const x = left + (right - left) * ratio;
+        const labelWidth =
+            ctx.measureText(label).width;
+
+        const labelX = Math.max(
+            left,
+            Math.min(
+                right - labelWidth,
+                x - labelWidth / 2
+            )
+        );
+
+        ctx.fillText(
+            label, labelX, height - 8
+        );
+    }
+
+    if (!history.length) {
+        ctx.fillStyle = "#829b9e";
+        ctx.fillText("NO DATA", left + 10, top + 30);
+        return;
+    }
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(left, top, right-left, bottom-top);
+    ctx.clip();
+
+    for (const item of series) {
+        ctx.strokeStyle = item.color;
+        ctx.fillStyle = item.color;
+        ctx.lineWidth = 1.6;
+
+        let previous = null;
+
+        history.forEach((row, i) => {
+            const value = row[item.key];
+
+            if (!Number.isFinite(value)) {
+                previous = null;
+                return;
+            }
+
+            const x = xAt(i);
+            const y = bottom -
+                (value - min) / (max - min)
+                * (bottom - top);
+
+            if (previous &&
+                times[i] - previous.time <= 45000) {
+                ctx.beginPath();
+                ctx.moveTo(previous.x, previous.y);
+                ctx.lineTo(x, y);
+                ctx.stroke();
+            }
+
+            ctx.beginPath();
+            ctx.arc(x, y, 2, 0, Math.PI * 2);
+            ctx.fill();
+
+            previous = {x, y, time: times[i]};
+        });
+    }
+
+    ctx.restore();
+
+    drawAnomalyOverlay(
+        id, ctx, chartGeometry.get(id)
+    );
+
+    drawCrosshair(
+        id, ctx, chartGeometry.get(id)
+    );
+}
+
+
+function chartBounds(keys, fallbackMin, fallbackMax) {
+    if (!$("autoScale").checked) {
+        return [fallbackMin, fallbackMax];
+    }
+
+    const values = history.flatMap(
+        row => keys.map(key => row[key])
+    ).filter(Number.isFinite);
+
+    if (!values.length) {
+        return [fallbackMin, fallbackMax];
+    }
+
+    const min = Math.min(...values);
+    const max = Math.max(...values);
+
+    const padding = Math.max(
+        5, (max - min) * 0.1
+    );
+
+    return [
+        Math.floor((min - padding) / 5) * 5,
+        Math.ceil((max + padding) / 5) * 5
+    ];
+}
+
+
+function renderCharts() {
+    const focus = $("rssiFocus").checked;
+
+    const series = [
+        {key: "rssi", color: "#00e5a0"}
+    ];
+
+    if (!focus) {
+        series.push(
+            {key: "noise", color: "#38bdf8"}
+        );
+    }
+
+    $("noiseLegend").hidden = focus;
+
+    drawChart(
+        "signalChart",
+        series,
+        ...chartBounds(
+            series.map(item => item.key),
+            -150, 0
+        )
+    );
+
+    drawChart("snrChart", [
+        {key: "snr", color: "#38bdf8"}
+    ], ...chartBounds(["snr"], -150, 150));
+}
+
+
+function historyUrl() {
+    const range = $("timeRange").value;
+
+    if (range === "ALL") {
+        return "/api/temporal?all_history=true&limit=10000";
+    }
+
+    return "/api/temporal?limit=10000&minutes=" + range;
+}
+
+
+function renderAnomalies() {
+    const filter = $("anomalyFilter").value;
+
+    const warnings = anomalyEvents.filter(
+        event => event.severity === "warning"
+    ).length;
+
+    setValue("anomalyCount", anomalyEvents.length);
+    setValue("anomalyWarnings", warnings);
+    setValue(
+        "anomalyInfo",
+        anomalyEvents.length - warnings
+    );
+
+    const filtered = anomalyEvents.filter(event => {
+        if (filter === "warning") {
+            return event.severity === "warning";
+        }
+        if (filter === "signal") {
+            return event.type !== "DATA_GAP";
+        }
+        return true;
+    });
+
+    setValue(
+        "anomalyVisible",
+        filtered.length + " EVENTS"
+    );
+
+    const container = $("anomalyEvents");
+    container.replaceChildren();
+
+    if (!filtered.length) {
+        container.textContent = "NO MATCHING EVENTS";
+        return;
+    }
+
+    const colors = {
+        SIGNAL_DROP: "#ff637d",
+        SIGNAL_RECOVERY: "#38bdf8",
+        LOW_SIGNAL: "#fbbf24",
+        LOW_SNR: "#ff637d",
+        NOISE_SPIKE: "#ff637d",
+        DATA_GAP: "#829b9e"
+    };
+
+    const fragment = document.createDocumentFragment();
+
+    for (const event of [...filtered].reverse()) {
+        const row = document.createElement("div");
+        row.className = "anomaly-row";
+        row.tabIndex = 0;
+        row.setAttribute("role", "button");
+        row.setAttribute(
+            "aria-label",
+            event.type + " を拡大表示"
+        );
+        row.addEventListener(
+            "click", () => inspectEvent(event)
+        );
+        row.addEventListener("keydown", e => {
+            if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                inspectEvent(event);
+            }
+        });
+
+        const details = document.createElement("div");
+
+        const time = document.createElement("div");
+        time.className = "anomaly-time";
+        time.textContent =
+            new Date(event.timestamp).toLocaleString("ja-JP")
+            + " / ID=" + event.sample_id;
+
+        const name = document.createElement("div");
+        name.textContent = event.type;
+
+        const color = colors[event.type] || "#829b9e";
+        name.style.color = color;
+
+        const value = document.createElement("div");
+        const prefix = event.value > 0
+            && event.type === "SIGNAL_RECOVERY"
+            ? "+" : "";
+
+        value.textContent =
+            prefix + event.value + " " + event.unit;
+
+        value.style.color = color;
+
+        details.append(time, name);
+        row.append(details, value);
+        fragment.append(row);
+    }
+
+    container.append(fragment);
+}
+
+
+
+async function inspectEvent(event) {
+    if (busy) return;
+
+    busy = true;
+    $("error").textContent = "";
+
+    try {
+        const url =
+            "/api/temporal/inspect?minutes=5&center="
+            + encodeURIComponent(event.timestamp);
+
+        const data = await request(url);
+
+        const start = Date.parse(data.start);
+        const end = Date.parse(data.end);
+
+        if (!Number.isFinite(start) ||
+            !Number.isFinite(end) ||
+            end <= start) {
+            throw new Error("Invalid inspection window");
+        }
+
+        viewRevision++;
+        navigationBase = null;
+        inspectionWindow = {start, end};
+        viewEnd = end;
+
+        history = [...data.measurements].sort(
+            (a, b) =>
+                Date.parse(a.timestamp)
+                - Date.parse(b.timestamp)
+        );
+
+        anomalyEvents = data.anomalies.events;
+
+        $("liveMode").checked = false;
+        $("timeRange").disabled = true;
+        $("backToLive").hidden = false;
+
+        $("viewStatus").textContent =
+            "⌕ INSPECTION / FROZEN";
+        $("viewStatus").style.color = "#fbbf24";
+
+        $("sampleCount").textContent =
+            history.length + " SAMPLES";
+
+        const latest = history.at(-1);
+
+        for (const key of ["rssi", "noise", "snr"]) {
+            setValue(key, latest?.[key]);
+        }
+
+        $("latest").textContent = latest
+            ? "INSPECTION SAMPLE: "
+                + new Date(latest.timestamp).toLocaleString()
+            : "NO MEASUREMENTS";
+
+        $("logs").textContent = history.slice(-8)
+            .reverse()
+            .map(row =>
+                "[" + new Date(row.timestamp)
+                    .toLocaleTimeString() + "] "
+                + "id=" + row.id + " "
+                + "RSSI=" + (row.rssi ?? "--") + " "
+                + "NOISE=" + (row.noise ?? "--") + " "
+                + "SNR=" + (row.snr ?? "--")
+            )
+            .join("\\n") || "Awaiting telemetry...";
+
+        chartPointers.clear();
+        renderAnomalies();
+        renderCharts();
+
+        $("signalChart").scrollIntoView({
+            behavior: "smooth",
+            block: "center"
+        });
+
+    } catch (error) {
+        $("error").textContent =
+            "INSPECTION ERROR :: " + error.message;
+    } finally {
+        busy = false;
+        if (pendingRefresh) {
+            pendingRefresh = false;
+            refresh();
+        }
+    }
+}
+
+function backToLive() {
+    viewRevision++;
+    inspectionWindow = null;
+    navigationBase = null;
+
+    $("liveMode").checked = true;
+    $("timeRange").disabled = false;
+    $("backToLive").hidden = true;
+
+    chartPointers.clear();
+    refresh();
+}
+
+$("backToLive").addEventListener(
+    "click", backToLive
+);
+
+
+async function loadDashboard() {
+    const live = $("liveMode").checked;
+    const revision = viewRevision;
+    const range = $("timeRange").value;
+
+    const [status, data, stats] = await Promise.all([
+        request("/api/monitor/status"),
+        live
+            ? request(historyUrl())
+            : Promise.resolve(null),
+        request("/api/monitor/stats")
+    ]);
+
+    $("status").textContent = status.running
+        ? "● MONITOR RUNNING"
+        : "○ MONITOR STOPPED";
+
+    $("status").style.color = status.running
+        ? "#00e5a0" : "#829b9e";
+
+    setValue("interval", status.interval);
+
+    if (data &&
+        revision === viewRevision &&
+        $("liveMode").checked) {
+
+        viewEnd = Date.now();
+        viewRange = range;
+
+        const cutoff = range === "ALL"
+            ? -Infinity
+            : viewEnd - Number(range) * 60000;
+
+        history = [...data.measurements]
+            .filter(row => {
+                const time = Date.parse(row.timestamp);
+                return time >= cutoff &&
+                       time <= viewEnd;
+            })
+            .sort(
+                (a, b) => Date.parse(a.timestamp)
+                        - Date.parse(b.timestamp)
+            );
+    }
+
+    const visibleIds = new Set(
+        history.map(row => row.id)
+    );
+
+    if (data && revision === viewRevision
+        && $("liveMode").checked) {
+        anomalyEvents = data.anomalies.events.filter(
+            event => visibleIds.has(event.sample_id)
+        );
+    }
+
+    renderAnomalies();
+
+    $("viewStatus").textContent =
+        $("liveMode").checked
+            ? "● LIVE"
+            : inspectionWindow
+                ? "⌕ INSPECTION / FROZEN"
+                : "Ⅱ FROZEN";
+
+    $("viewStatus").style.color =
+        $("liveMode").checked
+            ? "#00e5a0"
+            : "#fbbf24";
+
+    
+    $("sampleCount").textContent =
+        history.length + " SAMPLES";
+
+    const latest = history.at(-1);
+
+    for (const key of ["rssi", "noise", "snr"]) {
+        setValue(key, latest?.[key]);
+    }
+
+    $("latest").textContent = latest
+        ? "LATEST SAMPLE: " +
+          new Date(latest.timestamp).toLocaleString()
+        : "NO MEASUREMENTS";
+
+    for (const key of [
+        "total", "success", "failure", "skipped"
+    ]) {
+        setValue(key, stats[key]);
+    }
+
+    $("successRate").textContent =
+        "SUCCESS RATE: " +
+        (stats.success_rate == null
+            ? "--"
+            : stats.success_rate + "%");
+
+    $("logs").textContent = history.slice(-8)
+        .reverse()
+        .map(row =>
+            `[${new Date(row.timestamp)
+                .toLocaleTimeString()}] ` +
+            `id=${row.id} ` +
+            `RSSI=${row.rssi ?? "--"} ` +
+            `NOISE=${row.noise ?? "--"} ` +
+            `SNR=${row.snr ?? "--"}`
+        ).join("\n") || "Awaiting telemetry...";
+
+    renderCharts();
+
+    $("start").disabled = status.running;
+    $("stop").disabled = !status.running;
+}
+
+async function refresh(action = null) {
+    if (busy) {
+        if (!action) pendingRefresh = true;
+        return;
+    }
+
+    busy = true;
+
+    $("start").disabled = true;
+    $("stop").disabled = true;
+    $("error").textContent = "";
+
+    try {
+        if (action) {
+            await request(
+                `/api/monitor/${action}`, "POST"
+            );
+        }
+
+        await loadDashboard();
+
+    } catch (error) {
+        $("error").textContent =
+            `ERROR :: ${error.message}`;
+
+        $("status").textContent =
+            "○ STATUS UNCONFIRMED";
+
+        $("status").style.color = "#ff637d";
+
+    } finally {
+        busy = false;
+
+        if (pendingRefresh) {
+            pendingRefresh = false;
+            refresh();
+        }
+    }
+}
+
+$("start").addEventListener(
+    "click", () => refresh("start")
+);
+
+$("stop").addEventListener(
+    "click", () => refresh("stop")
+);
+
+
+$("timeRange").addEventListener(
+    "change", () => {
+        viewRevision++;
+        refresh();
+    }
+);
+
+$("liveMode").addEventListener(
+    "change", () => {
+        viewRevision++;
+
+        if ($("liveMode").checked) {
+            inspectionWindow = null;
+    navigationBase = null;
+            $("backToLive").hidden = true;
+        }
+
+        $("timeRange").disabled =
+            !$("liveMode").checked;
+
+        refresh();
+    }
+);
+
+$("autoScale").addEventListener(
+    "change", renderCharts
+);
+
+for (const id of ["signalChart", "snrChart"]) {
+    const canvas = $(id);
+
+    canvas.style.cursor = "crosshair";
+
+    canvas.addEventListener("pointermove", event => {
+        const rect = canvas.getBoundingClientRect();
+
+        chartPointers.set(id, {
+            x: event.clientX - rect.left,
+            y: event.clientY - rect.top
+        });
+
+        renderCharts();
+    });
+
+    canvas.addEventListener("pointerleave", () => {
+        chartPointers.delete(id);
+        renderCharts();
+    });
+}
+
+$("anomalyFilter").addEventListener(
+    "change", renderAnomalies
+);
+
+$("anomalyOverlay").addEventListener(
+    "change", renderCharts
+);
+
+$("rssiFocus").addEventListener(
+    "change", renderCharts
+);
+
+
+// Interactive time navigation
+function enableTimeNavigation(id) {
+    const canvas = $(id);
+    let drag = null;
+
+    function beginNavigation() {
+        if (busy) return false;
+
+        const geometry = chartGeometry.get(id);
+
+        if (!geometry || !history.length) {
+            return false;
+        }
+
+        if (!navigationBase) {
+            navigationBase = {
+                start: geometry.first,
+                end: geometry.first + geometry.span
+            };
+        }
+
+        viewRevision++;
+
+        $("liveMode").checked = false;
+        $("timeRange").disabled = true;
+        $("backToLive").hidden = false;
+
+        $("viewStatus").textContent =
+            "⌕ TIME NAVIGATION / FROZEN";
+
+        $("viewStatus").style.color = "#fbbf24";
+
+        return true;
+    }
+
+    function applyWindow(start, end) {
+        if (!navigationBase) return;
+
+        const base = navigationBase;
+        const duration = Math.min(
+            end - start,
+            base.end - base.start
+        );
+
+        start = Math.max(
+            base.start,
+            Math.min(start, base.end - duration)
+        );
+
+        inspectionWindow = {
+            start,
+            end: start + duration
+        };
+
+        chartPointers.clear();
+        renderCharts();
+    }
+
+    canvas.addEventListener("wheel", event => {
+        const geometry = chartGeometry.get(id);
+
+        if (!geometry) return;
+
+        const rect = canvas.getBoundingClientRect();
+        const x = event.clientX - rect.left;
+
+        if (x < geometry.left ||
+            x > geometry.right) return;
+
+        event.preventDefault();
+
+        if (!beginNavigation()) return;
+
+        const ratio =
+            (x - geometry.left) /
+            (geometry.right - geometry.left);
+
+        const oldSpan = geometry.span;
+
+        const maxSpan =
+            navigationBase.end - navigationBase.start;
+
+        const minSpan = Math.min(60000, maxSpan);
+
+        const factor = event.deltaY < 0
+            ? 0.8 : 1.25;
+
+        const span = Math.max(
+            minSpan,
+            Math.min(maxSpan, oldSpan * factor)
+        );
+
+        const target =
+            geometry.first + ratio * oldSpan;
+
+        const start = target - ratio * span;
+
+        applyWindow(start, start + span);
+
+    }, {passive: false});
+
+    canvas.addEventListener("pointerdown", event => {
+        if (event.button !== 0) return;
+
+        const geometry = chartGeometry.get(id);
+
+        if (!geometry) return;
+
+        const rect = canvas.getBoundingClientRect();
+        const x = event.clientX - rect.left;
+        const y = event.clientY - rect.top;
+
+        if (x < geometry.left ||
+            x > geometry.right ||
+            y < geometry.top ||
+            y > geometry.bottom) return;
+
+        if (!beginNavigation()) return;
+
+        drag = {
+            x: event.clientX,
+            start: geometry.first,
+            span: geometry.span,
+            width: geometry.right - geometry.left,
+            pointerId: event.pointerId
+        };
+
+        canvas.setPointerCapture(event.pointerId);
+        canvas.style.cursor = "grabbing";
+    });
+
+    canvas.addEventListener("pointermove", event => {
+        if (!drag) return;
+
+        const delta =
+            (event.clientX - drag.x) /
+            drag.width * drag.span;
+
+        const start = drag.start - delta;
+
+        applyWindow(start, start + drag.span);
+    });
+
+    function finishDrag() {
+        drag = null;
+        canvas.style.cursor = "crosshair";
+    }
+
+    canvas.addEventListener("pointerup", finishDrag);
+    canvas.addEventListener("pointercancel", finishDrag);
+    canvas.addEventListener(
+        "lostpointercapture", finishDrag
+    );
+
+    canvas.addEventListener("dblclick", () => {
+        if (!navigationBase) return;
+
+        inspectionWindow = {...navigationBase};
+        chartPointers.clear();
+        renderCharts();
+    });
+}
+
+enableTimeNavigation("signalChart");
+enableTimeNavigation("snrChart");
+
+window.addEventListener("resize", renderCharts);
+
+refresh();
+
+setInterval(() => refresh(), 5000);
+</script>
+
+</body>
+</html>

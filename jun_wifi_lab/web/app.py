@@ -1,3 +1,4 @@
+from jun_wifi_lab import __version__
 from threading import Lock
 from uuid import UUID
 
@@ -5,6 +6,10 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from jun_wifi_lab.core.snapshot import SnapshotManager
 from jun_wifi_lab.core.recommendation import recommend_channels
+
+import asyncio
+import logging
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
 
@@ -24,9 +29,25 @@ from jun_wifi_lab.core.speed import (
     evaluate_speed,
 )
 
+@asynccontextmanager
+async def lifespan(app):
+    try:
+        yield
+    finally:
+        stopped = await asyncio.to_thread(
+            monitor_scheduler.stop
+        )
+
+        if not stopped:
+            logging.getLogger(__name__).error(
+                "Monitor shutdown timed out"
+            )
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="JUN WiFi Lab",
-    version="0.4.0",
+    version=__version__,
 )
 
 measurement_lock = Lock()
@@ -51,7 +72,7 @@ class RecommendationRequest(BaseModel):
 def root():
     return {
         "application": "JUN WiFi Lab",
-        "version": "0.4.0",
+        "version": __version__,
         "status": "running",
     }
 
@@ -249,3 +270,354 @@ def intelligence_dashboard():
         / "static"
         / "intelligence.html"
     )
+
+
+# Temporal Intelligence
+
+from fastapi import Query
+from jun_wifi_lab.storage.history import HistoryStore
+from jun_wifi_lab.core.measurement import record_measurement
+
+
+def get_history_store():
+    return HistoryStore(
+        "data/live_history.sqlite3"
+    )
+
+
+@app.post("/api/history/record")
+def history_record():
+    if not measurement_lock.acquire(blocking=False):
+        raise HTTPException(
+            409, "Measurement in progress"
+        )
+
+    try:
+        return record_measurement(
+            get_history_store()
+        )
+
+    except Exception as exc:
+        raise HTTPException(
+            503, "History measurement failed"
+        ) from exc
+
+    finally:
+        measurement_lock.release()
+
+
+@app.get("/api/history")
+def history_list(
+    limit: int = Query(default=100, ge=1, le=10000),
+    minutes: int | None = Query(
+        default=None, ge=1, le=1440
+    ),
+):
+    try:
+        store = get_history_store()
+
+        if minutes is None:
+            records = store.recent(limit=limit)
+        else:
+            records = store.recent_minutes(
+                minutes=minutes,
+                limit=limit,
+            )
+
+        return {
+            "count": len(records),
+            "measurements": records,
+        }
+
+    except Exception as exc:
+        raise HTTPException(
+            503, "History retrieval failed"
+        ) from exc
+
+
+# Background monitoring
+
+from jun_wifi_lab.core.scheduler import MeasurementScheduler
+
+
+from jun_wifi_lab.core.monitor_stats import MonitorStats
+
+
+monitor_stats = MonitorStats()
+
+
+def scheduled_measurement():
+    if not measurement_lock.acquire(blocking=False):
+        monitor_stats.record_skipped()
+        return
+
+    try:
+        record_measurement(get_history_store())
+        monitor_stats.record_success()
+    except Exception:
+        monitor_stats.record_failure()
+        raise
+    finally:
+        measurement_lock.release()
+
+
+monitor_scheduler = MeasurementScheduler(
+    scheduled_measurement,
+    interval=30,
+)
+
+
+@app.post("/api/monitor/start")
+def monitor_start():
+    if not monitor_scheduler.start():
+        raise HTTPException(
+            409, "Monitor already running"
+        )
+
+    return {
+        "running": True,
+        "interval": monitor_scheduler.interval,
+    }
+
+
+@app.post("/api/monitor/stop")
+def monitor_stop():
+    if not monitor_scheduler.stop():
+        raise HTTPException(
+            503, "Monitor stop timed out"
+        )
+
+    return {"running": False}
+
+
+@app.get("/api/monitor/status")
+def monitor_status():
+    return {
+        "running": monitor_scheduler.running,
+        "interval": monitor_scheduler.interval,
+    }
+
+
+@app.get("/api/monitor/stats")
+def monitor_statistics():
+    return monitor_stats.snapshot()
+
+
+@app.get("/temporal")
+def temporal_dashboard():
+    from pathlib import Path
+
+    return FileResponse(
+        Path(__file__).parent / "static" / "temporal.html"
+    )
+
+
+# Anomaly Detection API
+from jun_wifi_lab.core.anomaly import detect_anomalies
+
+
+@app.get("/api/anomalies")
+def anomaly_list(
+    minutes: int | None = Query(default=60, ge=1, le=1440),
+    limit: int = Query(default=10000, ge=1, le=10000),
+    all_history: bool = Query(default=False),
+):
+    try:
+        store = get_history_store()
+
+        if all_history:
+            minutes = None
+
+        if minutes is None:
+            rows = store.recent(limit=limit)
+        else:
+            rows = store.recent_minutes(
+                minutes=minutes,
+                limit=limit,
+            )
+
+        events = detect_anomalies(rows)
+
+        summary = {
+            "SIGNAL_DROP": 0,
+            "SIGNAL_RECOVERY": 0,
+            "LOW_SIGNAL": 0,
+            "LOW_SNR": 0,
+            "NOISE_SPIKE": 0,
+            "DATA_GAP": 0,
+        }
+
+        for event in events:
+            summary[event["type"]] += 1
+
+        return {
+            "minutes": minutes,
+            "samples": len(rows),
+            "count": len(events),
+            "summary": summary,
+            "events": events,
+        }
+
+    except Exception as exc:
+        raise HTTPException(
+            503, "Anomaly analysis failed"
+        ) from exc
+
+
+# Unified Temporal Intelligence API
+@app.get("/api/temporal")
+def temporal_analysis(
+    minutes: int = Query(default=15, ge=1, le=1440),
+    limit: int = Query(default=10000, ge=1, le=10000),
+    all_history: bool = Query(default=False),
+):
+    try:
+        store = get_history_store()
+
+        if all_history:
+            rows = store.recent(limit=limit)
+        else:
+            rows = store.recent_minutes(
+                minutes=minutes,
+                limit=limit,
+            )
+
+        events = detect_anomalies(rows)
+
+        warnings = sum(
+            event["severity"] == "warning"
+            for event in events
+        )
+
+        return {
+            "minutes": None if all_history else minutes,
+            "count": len(rows),
+            "measurements": rows,
+            "anomalies": {
+                "count": len(events),
+                "warnings": warnings,
+                "info": len(events) - warnings,
+                "events": events,
+            },
+        }
+
+    except Exception as exc:
+        raise HTTPException(
+            503, "Temporal analysis failed"
+        ) from exc
+
+
+# Event Inspection API
+from datetime import datetime, timedelta, timezone
+
+
+@app.get("/api/temporal/inspect")
+def temporal_inspect(
+    center: datetime,
+    minutes: int = Query(default=5, ge=1, le=60),
+):
+    if center.utcoffset() is None:
+        raise HTTPException(
+            422, "Timezone required"
+        )
+
+    center = center.astimezone(timezone.utc)
+
+    try:
+        start = center - timedelta(minutes=minutes)
+        end = center + timedelta(minutes=minutes)
+    except OverflowError as exc:
+        raise HTTPException(
+            422, "Invalid inspection window"
+        ) from exc
+
+    try:
+        store = get_history_store()
+
+        rows = store.between(start, end)
+
+        events = detect_anomalies(rows)
+
+        warnings = sum(
+            event["severity"] == "warning"
+            for event in events
+        )
+
+        return {
+            "mode": "inspection",
+            "center": center.isoformat(),
+            "start": start.isoformat(),
+            "end": end.isoformat(),
+            "window_minutes": minutes * 2,
+            "count": len(rows),
+            "measurements": rows,
+            "anomalies": {
+                "count": len(events),
+                "warnings": warnings,
+                "info": len(events) - warnings,
+                "events": events,
+            },
+        }
+
+    except Exception as exc:
+        raise HTTPException(
+            503, "Inspection analysis failed"
+        ) from exc
+
+
+# Event Inspection API
+from datetime import datetime, timedelta, timezone
+
+
+@app.get("/api/temporal/inspect")
+def temporal_inspect(
+    center: datetime,
+    minutes: int = Query(default=5, ge=1, le=60),
+):
+    if center.utcoffset() is None:
+        raise HTTPException(
+            422, "Timezone required"
+        )
+
+    center = center.astimezone(timezone.utc)
+
+    try:
+        start = center - timedelta(minutes=minutes)
+        end = center + timedelta(minutes=minutes)
+    except OverflowError as exc:
+        raise HTTPException(
+            422, "Invalid inspection window"
+        ) from exc
+
+    try:
+        store = get_history_store()
+
+        rows = store.between(start, end)
+
+        events = detect_anomalies(rows)
+
+        warnings = sum(
+            event["severity"] == "warning"
+            for event in events
+        )
+
+        return {
+            "mode": "inspection",
+            "center": center.isoformat(),
+            "start": start.isoformat(),
+            "end": end.isoformat(),
+            "window_minutes": minutes * 2,
+            "count": len(rows),
+            "measurements": rows,
+            "anomalies": {
+                "count": len(events),
+                "warnings": warnings,
+                "info": len(events) - warnings,
+                "events": events,
+            },
+        }
+
+    except Exception as exc:
+        raise HTTPException(
+            503, "Inspection analysis failed"
+        ) from exc
