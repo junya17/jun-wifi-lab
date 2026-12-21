@@ -149,3 +149,67 @@ def test_shutdown_stops_monitor(monkeypatch):
 
     finally:
         scheduler.stop()
+
+
+@pytest.fixture
+def isolated_stats(monkeypatch):
+    from jun_wifi_lab.core.monitor_stats import MonitorStats
+
+    stats = MonitorStats()
+    monkeypatch.setattr(web, "monitor_stats", stats)
+    return stats
+
+
+def test_stats_api(isolated_stats):
+    with TestClient(web.app) as client:
+        response = client.get("/api/monitor/stats")
+
+    assert response.status_code == 200
+    assert response.json()["total"] == 0
+
+
+def test_stats_success(monkeypatch, isolated_stats):
+    monkeypatch.setattr(
+        web, "get_history_store", lambda: None
+    )
+
+    monkeypatch.setattr(
+        web, "record_measurement", lambda store: {}
+    )
+
+    web.scheduled_measurement()
+
+    result = isolated_stats.snapshot()
+
+    assert result["success"] == 1
+    assert result["total"] == 1
+
+
+def test_stats_failure(monkeypatch, isolated_stats):
+    def fail(store):
+        raise RuntimeError("Measurement failed")
+
+    monkeypatch.setattr(
+        web, "get_history_store", lambda: None
+    )
+
+    monkeypatch.setattr(
+        web, "record_measurement", fail
+    )
+
+    with pytest.raises(RuntimeError):
+        web.scheduled_measurement()
+
+    assert isolated_stats.snapshot()["failure"] == 1
+    assert not web.measurement_lock.locked()
+
+
+def test_stats_skipped(isolated_stats):
+    web.measurement_lock.acquire()
+
+    try:
+        web.scheduled_measurement()
+    finally:
+        web.measurement_lock.release()
+
+    assert isolated_stats.snapshot()["skipped"] == 1

@@ -330,12 +330,23 @@ def history_list(
 from jun_wifi_lab.core.scheduler import MeasurementScheduler
 
 
+from jun_wifi_lab.core.monitor_stats import MonitorStats
+
+
+monitor_stats = MonitorStats()
+
+
 def scheduled_measurement():
     if not measurement_lock.acquire(blocking=False):
+        monitor_stats.record_skipped()
         return
 
     try:
         record_measurement(get_history_store())
+        monitor_stats.record_success()
+    except Exception:
+        monitor_stats.record_failure()
+        raise
     finally:
         measurement_lock.release()
 
@@ -375,3 +386,8 @@ def monitor_status():
         "running": monitor_scheduler.running,
         "interval": monitor_scheduler.interval,
     }
+
+
+@app.get("/api/monitor/stats")
+def monitor_statistics():
+    return monitor_stats.snapshot()
