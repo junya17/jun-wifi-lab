@@ -308,11 +308,20 @@ def history_record():
 @app.get("/api/history")
 def history_list(
     limit: int = Query(default=100, ge=1, le=10000),
+    minutes: int | None = Query(
+        default=None, ge=1, le=1440
+    ),
 ):
     try:
-        records = get_history_store().recent(
-            limit=limit
-        )
+        store = get_history_store()
+
+        if minutes is None:
+            records = store.recent(limit=limit)
+        else:
+            records = store.recent_minutes(
+                minutes=minutes,
+                limit=limit,
+            )
 
         return {
             "count": len(records),
@@ -391,3 +400,12 @@ def monitor_status():
 @app.get("/api/monitor/stats")
 def monitor_statistics():
     return monitor_stats.snapshot()
+
+
+@app.get("/temporal")
+def temporal_dashboard():
+    from pathlib import Path
+
+    return FileResponse(
+        Path(__file__).parent / "static" / "temporal.html"
+    )

@@ -2,7 +2,7 @@
 
 import sqlite3
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 
@@ -21,6 +21,12 @@ class HistoryStore:
                     snr INTEGER
                 )
             """)
+
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS "
+                "idx_measurements_timestamp "
+                "ON measurements(timestamp)"
+            )
 
     def _connect(self):
         return sqlite3.connect(self.db_path, timeout=5)
@@ -74,6 +80,35 @@ class HistoryStore:
                 LIMIT ?
                 """,
                 (limit,),
+            ).fetchall()
+
+        return [dict(row) for row in rows]
+
+
+    def recent_minutes(self, minutes, limit=10000):
+        if type(minutes) is not int or not 1 <= minutes <= 1440:
+            raise ValueError("Invalid time range")
+
+        if type(limit) is not int or not 1 <= limit <= 10000:
+            raise ValueError("Invalid history limit")
+
+        cutoff = (
+            datetime.now(timezone.utc)
+            - timedelta(minutes=minutes)
+        ).isoformat(timespec="microseconds")
+
+        with closing(self._connect()) as conn, conn:
+            conn.row_factory = sqlite3.Row
+
+            rows = conn.execute(
+                """
+                SELECT id, timestamp, rssi, noise, snr
+                FROM measurements
+                WHERE timestamp >= ?
+                ORDER BY timestamp DESC, id DESC
+                LIMIT ?
+                """,
+                (cutoff, limit),
             ).fetchall()
 
         return [dict(row) for row in rows]
