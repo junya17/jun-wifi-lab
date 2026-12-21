@@ -203,6 +203,42 @@ input[type="checkbox"] {
     accent-color: var(--green);
 }
 
+
+.anomaly-summary {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    margin: 16px 0;
+}
+.anomaly-stat {
+    border: 1px solid #1c373b;
+    padding: 12px;
+    border-radius: 5px;
+}
+.anomaly-stat strong {
+    display: block;
+    font-size: 24px;
+    margin-top: 8px;
+}
+.anomaly-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 4px;
+    border-bottom: 1px solid #1c373b;
+    font-size: 12px;
+}
+.anomaly-time {
+    color: #829b9e;
+    font-size: 11px;
+    margin-bottom: 5px;
+}
+#anomalyEvents {
+    max-height: 420px;
+    overflow-y: auto;
+}
+
 </style>
 </head>
 
@@ -352,12 +388,57 @@ input[type="checkbox"] {
 </div>
 </div>
 
+
+<section class="panel">
+    <h2>05 / ANOMALY INTELLIGENCE</h2>
+
+    <div class="anomaly-summary">
+        <div class="anomaly-stat">
+            <span class="muted">EVENTS</span>
+            <strong id="anomalyCount"
+                style="color:#00e5a0">0</strong>
+        </div>
+        <div class="anomaly-stat">
+            <span class="muted">WARNINGS</span>
+            <strong id="anomalyWarnings"
+                style="color:#ff637d">0</strong>
+        </div>
+        <div class="anomaly-stat">
+            <span class="muted">INFO</span>
+            <strong id="anomalyInfo"
+                style="color:#38bdf8">0</strong>
+        </div>
+    </div>
+
+    <div class="range-controls">
+        <label for="anomalyFilter">EVENT FILTER</label>
+        <select id="anomalyFilter">
+            <option value="all">ALL EVENTS</option>
+            <option value="warning">WARNINGS</option>
+            <option value="signal" selected>
+                SIGNAL ONLY
+            </option>
+        </select>
+        <span id="anomalyVisible"
+            class="muted">0 EVENTS</span>
+    </div>
+
+    <div id="anomalyEvents">
+        Awaiting analysis...
+    </div>
+
+    <p class="muted">
+        ENGINE: RULE-BASED DETECTION
+    </p>
+</section>
+
 <script>
 "use strict";
 
 const $ = id => document.getElementById(id);
 
 let history = [];
+let anomalyEvents = [];
 let busy = false;
 let viewEnd = Date.now();
 let viewRange = "15";
@@ -739,11 +820,97 @@ function historyUrl() {
     const range = $("timeRange").value;
 
     if (range === "ALL") {
-        return "/api/history?limit=10000";
+        return "/api/temporal?all_history=true&limit=10000";
     }
 
-    return "/api/history?limit=10000&minutes=" + range;
+    return "/api/temporal?limit=10000&minutes=" + range;
 }
+
+
+function renderAnomalies() {
+    const filter = $("anomalyFilter").value;
+
+    const warnings = anomalyEvents.filter(
+        event => event.severity === "warning"
+    ).length;
+
+    setValue("anomalyCount", anomalyEvents.length);
+    setValue("anomalyWarnings", warnings);
+    setValue(
+        "anomalyInfo",
+        anomalyEvents.length - warnings
+    );
+
+    const filtered = anomalyEvents.filter(event => {
+        if (filter === "warning") {
+            return event.severity === "warning";
+        }
+        if (filter === "signal") {
+            return event.type !== "DATA_GAP";
+        }
+        return true;
+    });
+
+    setValue(
+        "anomalyVisible",
+        filtered.length + " EVENTS"
+    );
+
+    const container = $("anomalyEvents");
+    container.replaceChildren();
+
+    if (!filtered.length) {
+        container.textContent = "NO MATCHING EVENTS";
+        return;
+    }
+
+    const colors = {
+        SIGNAL_DROP: "#ff637d",
+        SIGNAL_RECOVERY: "#38bdf8",
+        LOW_SIGNAL: "#fbbf24",
+        LOW_SNR: "#ff637d",
+        NOISE_SPIKE: "#ff637d",
+        DATA_GAP: "#829b9e"
+    };
+
+    const fragment = document.createDocumentFragment();
+
+    for (const event of [...filtered].reverse()) {
+        const row = document.createElement("div");
+        row.className = "anomaly-row";
+
+        const details = document.createElement("div");
+
+        const time = document.createElement("div");
+        time.className = "anomaly-time";
+        time.textContent =
+            new Date(event.timestamp).toLocaleString("ja-JP")
+            + " / ID=" + event.sample_id;
+
+        const name = document.createElement("div");
+        name.textContent = event.type;
+
+        const color = colors[event.type] || "#829b9e";
+        name.style.color = color;
+
+        const value = document.createElement("div");
+        const prefix = event.value > 0
+            && event.type === "SIGNAL_RECOVERY"
+            ? "+" : "";
+
+        value.textContent =
+            prefix + event.value + " " + event.unit;
+
+        value.style.color = color;
+
+        details.append(time, name);
+        row.append(details, value);
+        fragment.append(row);
+    }
+
+    container.append(fragment);
+}
+
 
 async function loadDashboard() {
     const live = $("liveMode").checked;
@@ -789,6 +956,19 @@ async function loadDashboard() {
                         - Date.parse(b.timestamp)
             );
     }
+
+    const visibleIds = new Set(
+        history.map(row => row.id)
+    );
+
+    if (data && revision === viewRevision
+        && $("liveMode").checked) {
+        anomalyEvents = data.anomalies.events.filter(
+            event => visibleIds.has(event.sample_id)
+        );
+    }
+
+    renderAnomalies();
 
     $("viewStatus").textContent =
         $("liveMode").checked
@@ -936,6 +1116,10 @@ for (const id of ["signalChart", "snrChart"]) {
         renderCharts();
     });
 }
+
+$("anomalyFilter").addEventListener(
+    "change", renderAnomalies
+);
 
 window.addEventListener("resize", renderCharts);
 
