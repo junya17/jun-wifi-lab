@@ -112,3 +112,36 @@ class HistoryStore:
             ).fetchall()
 
         return [dict(row) for row in rows]
+
+
+    def between(self, start, end, limit=10000):
+        """Retrieve measurements within a UTC time window."""
+
+        if type(limit) is not int or not 1 <= limit <= 10000:
+            raise ValueError("Invalid history limit")
+
+        if start.utcoffset() is None or end.utcoffset() is None:
+            raise ValueError("Timezone required")
+
+        if start >= end:
+            raise ValueError("Invalid time window")
+
+        start = start.astimezone(timezone.utc).isoformat()
+        end = end.astimezone(timezone.utc).isoformat()
+
+        with closing(self._connect()) as conn, conn:
+            conn.row_factory = sqlite3.Row
+
+            rows = conn.execute(
+                """
+                SELECT id, timestamp, rssi, noise, snr
+                FROM measurements
+                WHERE julianday(timestamp) >= julianday(?)
+                  AND julianday(timestamp) <= julianday(?)
+                ORDER BY timestamp ASC, id ASC
+                LIMIT ?
+                """,
+                (start, end, limit),
+            ).fetchall()
+
+        return [dict(row) for row in rows]

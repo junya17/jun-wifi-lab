@@ -504,3 +504,119 @@ def temporal_analysis(
         raise HTTPException(
             503, "Temporal analysis failed"
         ) from exc
+
+
+# Event Inspection API
+from datetime import datetime, timedelta, timezone
+
+
+@app.get("/api/temporal/inspect")
+def temporal_inspect(
+    center: datetime,
+    minutes: int = Query(default=5, ge=1, le=60),
+):
+    if center.utcoffset() is None:
+        raise HTTPException(
+            422, "Timezone required"
+        )
+
+    center = center.astimezone(timezone.utc)
+
+    try:
+        start = center - timedelta(minutes=minutes)
+        end = center + timedelta(minutes=minutes)
+    except OverflowError as exc:
+        raise HTTPException(
+            422, "Invalid inspection window"
+        ) from exc
+
+    try:
+        store = get_history_store()
+
+        rows = store.between(start, end)
+
+        events = detect_anomalies(rows)
+
+        warnings = sum(
+            event["severity"] == "warning"
+            for event in events
+        )
+
+        return {
+            "mode": "inspection",
+            "center": center.isoformat(),
+            "start": start.isoformat(),
+            "end": end.isoformat(),
+            "window_minutes": minutes * 2,
+            "count": len(rows),
+            "measurements": rows,
+            "anomalies": {
+                "count": len(events),
+                "warnings": warnings,
+                "info": len(events) - warnings,
+                "events": events,
+            },
+        }
+
+    except Exception as exc:
+        raise HTTPException(
+            503, "Inspection analysis failed"
+        ) from exc
+
+
+# Event Inspection API
+from datetime import datetime, timedelta, timezone
+
+
+@app.get("/api/temporal/inspect")
+def temporal_inspect(
+    center: datetime,
+    minutes: int = Query(default=5, ge=1, le=60),
+):
+    if center.utcoffset() is None:
+        raise HTTPException(
+            422, "Timezone required"
+        )
+
+    center = center.astimezone(timezone.utc)
+
+    try:
+        start = center - timedelta(minutes=minutes)
+        end = center + timedelta(minutes=minutes)
+    except OverflowError as exc:
+        raise HTTPException(
+            422, "Invalid inspection window"
+        ) from exc
+
+    try:
+        store = get_history_store()
+
+        rows = store.between(start, end)
+
+        events = detect_anomalies(rows)
+
+        warnings = sum(
+            event["severity"] == "warning"
+            for event in events
+        )
+
+        return {
+            "mode": "inspection",
+            "center": center.isoformat(),
+            "start": start.isoformat(),
+            "end": end.isoformat(),
+            "window_minutes": minutes * 2,
+            "count": len(rows),
+            "measurements": rows,
+            "anomalies": {
+                "count": len(events),
+                "warnings": warnings,
+                "info": len(events) - warnings,
+                "events": events,
+            },
+        }
+
+    except Exception as exc:
+        raise HTTPException(
+            503, "Inspection analysis failed"
+        ) from exc
