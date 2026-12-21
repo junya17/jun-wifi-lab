@@ -290,6 +290,13 @@ input[type="checkbox"] {
         AUTO SCALE
     </label>
 
+    <label>
+        <input type="checkbox" id="liveMode" checked>
+        LIVE MODE
+    </label>
+
+    <span class="muted" id="viewStatus">LIVE</span>
+
     <span class="muted" id="sampleCount">0 SAMPLES</span>
 </div>
 
@@ -352,6 +359,10 @@ const $ = id => document.getElementById(id);
 
 let history = [];
 let busy = false;
+let viewEnd = Date.now();
+let viewRange = "15";
+let pendingRefresh = false;
+let viewRevision = 0;
 
 function setValue(id, value) {
     $(id).textContent = value ?? "--";
@@ -415,15 +426,20 @@ function drawChart(id, series, min, max) {
         row => Date.parse(row.timestamp)
     );
 
-    const first = times[0];
-    const span = Math.max(
-        1, (times.at(-1) ?? 0) - (first ?? 0)
-    );
+    const end = viewEnd;
 
-    const xAt = i => history.length === 1
-        ? (left + right) / 2
-        : left + (times[i] - first) / span
-          * (right - left);
+    const first = viewRange === "ALL"
+        ? Math.min(
+            times[0] ?? end - 60000,
+            end - 1000
+        )
+        : end - Number(viewRange) * 60000;
+
+    const span = Math.max(1, end - first);
+
+    const xAt = i =>
+        left + (times[i] - first) / span
+        * (right - left);
 
     for (let i = 0; i <= 5; i++) {
         const x = left + (right - left) * i / 5;
@@ -436,6 +452,47 @@ function drawChart(id, series, min, max) {
     }
 
     ctx.setLineDash([]);
+
+    const showDate = span >= 21600000 ||
+        new Date(first).toDateString() !==
+        new Date(end).toDateString();
+
+    const formatTime = value =>
+        new Date(value).toLocaleString("ja-JP", {
+            ...(showDate ? {
+                month: "2-digit",
+                day: "2-digit"
+            } : {}),
+            hour: "2-digit",
+            minute: "2-digit",
+            hour12: false
+        });
+
+    ctx.fillStyle = "#829b9e";
+
+    const ticks = width < 500 ? 2 : 5;
+
+    for (let i = 0; i <= ticks; i++) {
+        const ratio = i / ticks;
+        const label = formatTime(
+            first + span * ratio
+        );
+        const x = left + (right - left) * ratio;
+        const labelWidth =
+            ctx.measureText(label).width;
+
+        const labelX = Math.max(
+            left,
+            Math.min(
+                right - labelWidth,
+                x - labelWidth / 2
+            )
+        );
+
+        ctx.fillText(
+            label, labelX, height - 8
+        );
+    }
 
     if (!history.length) {
         ctx.fillStyle = "#829b9e";
@@ -485,21 +542,6 @@ function drawChart(id, series, min, max) {
     }
 
     ctx.restore();
-
-    const formatTime = value =>
-        new Date(value).toLocaleTimeString();
-
-    ctx.fillStyle = "#829b9e";
-    ctx.fillText(formatTime(first), left, height - 8);
-
-    if (history.length > 1) {
-        const label = formatTime(times.at(-1));
-        ctx.fillText(
-            label,
-            right - ctx.measureText(label).width,
-            height - 8
-        );
-    }
 }
 
 
@@ -552,9 +594,15 @@ function historyUrl() {
 }
 
 async function loadDashboard() {
+    const live = $("liveMode").checked;
+    const revision = viewRevision;
+    const range = $("timeRange").value;
+
     const [status, data, stats] = await Promise.all([
         request("/api/monitor/status"),
-        request(historyUrl()),
+        live
+            ? request(historyUrl())
+            : Promise.resolve(null),
         request("/api/monitor/stats")
     ]);
 
@@ -567,10 +615,38 @@ async function loadDashboard() {
 
     setValue("interval", status.interval);
 
-    history = [...data.measurements].sort(
-        (a, b) => Date.parse(a.timestamp)
-                - Date.parse(b.timestamp)
-    );
+    if (data &&
+        revision === viewRevision &&
+        $("liveMode").checked) {
+
+        viewEnd = Date.now();
+        viewRange = range;
+
+        const cutoff = range === "ALL"
+            ? -Infinity
+            : viewEnd - Number(range) * 60000;
+
+        history = [...data.measurements]
+            .filter(row => {
+                const time = Date.parse(row.timestamp);
+                return time >= cutoff &&
+                       time <= viewEnd;
+            })
+            .sort(
+                (a, b) => Date.parse(a.timestamp)
+                        - Date.parse(b.timestamp)
+            );
+    }
+
+    $("viewStatus").textContent =
+        $("liveMode").checked
+            ? "● LIVE"
+            : "Ⅱ FROZEN";
+
+    $("viewStatus").style.color =
+        $("liveMode").checked
+            ? "#00e5a0"
+            : "#fbbf24";
 
     
     $("sampleCount").textContent =
@@ -617,7 +693,10 @@ async function loadDashboard() {
 }
 
 async function refresh(action = null) {
-    if (busy) return;
+    if (busy) {
+        if (!action) pendingRefresh = true;
+        return;
+    }
 
     busy = true;
 
@@ -645,6 +724,11 @@ async function refresh(action = null) {
 
     } finally {
         busy = false;
+
+        if (pendingRefresh) {
+            pendingRefresh = false;
+            refresh();
+        }
     }
 }
 
@@ -658,7 +742,21 @@ $("stop").addEventListener(
 
 
 $("timeRange").addEventListener(
-    "change", () => refresh()
+    "change", () => {
+        viewRevision++;
+        refresh();
+    }
+);
+
+$("liveMode").addEventListener(
+    "change", () => {
+        viewRevision++;
+
+        $("timeRange").disabled =
+            !$("liveMode").checked;
+
+        refresh();
+    }
 );
 
 $("autoScale").addEventListener(
