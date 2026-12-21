@@ -363,6 +363,11 @@ input[type="checkbox"] {
 <section class="panel">
     <h2>01 / SIGNAL TELEMETRY</h2>
     <canvas id="signalChart"></canvas>
+    <p class="muted">
+        WHEEL: ZOOM / DRAG: PAN /
+        DOUBLE CLICK: RESET
+    </p>
+
     <span style="color:#00e5a0">━ RSSI</span>
     <span id="noiseLegend" style="color:#38bdf8">━ NOISE</span>
 </section>
@@ -467,6 +472,7 @@ let busy = false;
 let viewEnd = Date.now();
 let viewRange = "15";
 let inspectionWindow = null;
+let navigationBase = null;
 let pendingRefresh = false;
 let viewRevision = 0;
 
@@ -531,6 +537,8 @@ function drawCrosshair(id, ctx, geometry) {
     if (!nearest || distance > 15000) return;
 
     const time = Date.parse(nearest.timestamp);
+    if (time < first || time > first + span) return;
+
 
     const x = left +
         (time - first) / span * (right - left);
@@ -1110,6 +1118,7 @@ async function inspectEvent(event) {
         }
 
         viewRevision++;
+        navigationBase = null;
         inspectionWindow = {start, end};
         viewEnd = end;
 
@@ -1179,6 +1188,7 @@ async function inspectEvent(event) {
 function backToLive() {
     viewRevision++;
     inspectionWindow = null;
+    navigationBase = null;
 
     $("liveMode").checked = true;
     $("timeRange").disabled = false;
@@ -1369,6 +1379,7 @@ $("liveMode").addEventListener(
 
         if ($("liveMode").checked) {
             inspectionWindow = null;
+    navigationBase = null;
             $("backToLive").hidden = true;
         }
 
@@ -1416,6 +1427,173 @@ $("anomalyOverlay").addEventListener(
 $("rssiFocus").addEventListener(
     "change", renderCharts
 );
+
+
+// Interactive time navigation
+function enableTimeNavigation(id) {
+    const canvas = $(id);
+    let drag = null;
+
+    function beginNavigation() {
+        if (busy) return false;
+
+        const geometry = chartGeometry.get(id);
+
+        if (!geometry || !history.length) {
+            return false;
+        }
+
+        if (!navigationBase) {
+            navigationBase = {
+                start: geometry.first,
+                end: geometry.first + geometry.span
+            };
+        }
+
+        viewRevision++;
+
+        $("liveMode").checked = false;
+        $("timeRange").disabled = true;
+        $("backToLive").hidden = false;
+
+        $("viewStatus").textContent =
+            "⌕ TIME NAVIGATION / FROZEN";
+
+        $("viewStatus").style.color = "#fbbf24";
+
+        return true;
+    }
+
+    function applyWindow(start, end) {
+        if (!navigationBase) return;
+
+        const base = navigationBase;
+        const duration = Math.min(
+            end - start,
+            base.end - base.start
+        );
+
+        start = Math.max(
+            base.start,
+            Math.min(start, base.end - duration)
+        );
+
+        inspectionWindow = {
+            start,
+            end: start + duration
+        };
+
+        chartPointers.clear();
+        renderCharts();
+    }
+
+    canvas.addEventListener("wheel", event => {
+        const geometry = chartGeometry.get(id);
+
+        if (!geometry) return;
+
+        const rect = canvas.getBoundingClientRect();
+        const x = event.clientX - rect.left;
+
+        if (x < geometry.left ||
+            x > geometry.right) return;
+
+        event.preventDefault();
+
+        if (!beginNavigation()) return;
+
+        const ratio =
+            (x - geometry.left) /
+            (geometry.right - geometry.left);
+
+        const oldSpan = geometry.span;
+
+        const maxSpan =
+            navigationBase.end - navigationBase.start;
+
+        const minSpan = Math.min(60000, maxSpan);
+
+        const factor = event.deltaY < 0
+            ? 0.8 : 1.25;
+
+        const span = Math.max(
+            minSpan,
+            Math.min(maxSpan, oldSpan * factor)
+        );
+
+        const target =
+            geometry.first + ratio * oldSpan;
+
+        const start = target - ratio * span;
+
+        applyWindow(start, start + span);
+
+    }, {passive: false});
+
+    canvas.addEventListener("pointerdown", event => {
+        if (event.button !== 0) return;
+
+        const geometry = chartGeometry.get(id);
+
+        if (!geometry) return;
+
+        const rect = canvas.getBoundingClientRect();
+        const x = event.clientX - rect.left;
+        const y = event.clientY - rect.top;
+
+        if (x < geometry.left ||
+            x > geometry.right ||
+            y < geometry.top ||
+            y > geometry.bottom) return;
+
+        if (!beginNavigation()) return;
+
+        drag = {
+            x: event.clientX,
+            start: geometry.first,
+            span: geometry.span,
+            width: geometry.right - geometry.left,
+            pointerId: event.pointerId
+        };
+
+        canvas.setPointerCapture(event.pointerId);
+        canvas.style.cursor = "grabbing";
+    });
+
+    canvas.addEventListener("pointermove", event => {
+        if (!drag) return;
+
+        const delta =
+            (event.clientX - drag.x) /
+            drag.width * drag.span;
+
+        const start = drag.start - delta;
+
+        applyWindow(start, start + drag.span);
+    });
+
+    function finishDrag() {
+        drag = null;
+        canvas.style.cursor = "crosshair";
+    }
+
+    canvas.addEventListener("pointerup", finishDrag);
+    canvas.addEventListener("pointercancel", finishDrag);
+    canvas.addEventListener(
+        "lostpointercapture", finishDrag
+    );
+
+    canvas.addEventListener("dblclick", () => {
+        if (!navigationBase) return;
+
+        inspectionWindow = {...navigationBase};
+        chartPointers.clear();
+        renderCharts();
+    });
+}
+
+enableTimeNavigation("signalChart");
+enableTimeNavigation("snrChart");
 
 window.addEventListener("resize", renderCharts);
 
