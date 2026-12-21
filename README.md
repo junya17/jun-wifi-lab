@@ -1,6 +1,6 @@
 # JUN WiFi Lab
 
-![Version](https://img.shields.io/badge/version-0.4.0-blue)
+![Version](https://img.shields.io/badge/version-0.5.0-blue)
 ![Platform](https://img.shields.io/badge/platform-macOS-lightgrey)
 ![Python](https://img.shields.io/badge/Python-3.11+-blue)
 ![Tests](https://github.com/junya17/jun-wifi-lab/actions/workflows/tests.yml/badge.svg)
@@ -242,3 +242,67 @@ servers using generated test data.
 ## Author
 
 Junya Taniguchi
+
+## Temporal Intelligence — v0.5.0
+
+A time-series Wi-Fi monitoring and analysis platform for macOS.
+
+### Features
+
+- Unprivileged telemetry using Apple CoreWLAN
+- Persistent SQLite measurement history
+- Background monitoring at 30-second intervals
+- Thread-safe monitoring statistics
+- Real-time RSSI, noise and SNR charts
+- Historical time-range analysis
+- Crosshair and sample inspection
+- Rule-based anomaly detection
+- Anomaly timeline and chart overlays
+- Event Jump and Back to Live
+- Interactive time zoom and pan
+- RSSI Focus and adaptive scaling
+
+### Anomaly Detection
+
+| Event | Description |
+|---|---|
+| SIGNAL_DROP | Sudden signal decrease |
+| SIGNAL_RECOVERY | Sudden signal recovery |
+| LOW_SIGNAL | Weak received signal |
+| LOW_SNR | Low signal-to-noise ratio |
+| NOISE_SPIKE | Sudden noise increase |
+| DATA_GAP | Missing measurement interval |
+
+### Temporal Dashboard
+
+Start the local server:
+
+    python -m uvicorn jun_wifi_lab.web.app:app --host 127.0.0.1 --port 8000
+
+Open http://127.0.0.1:8000/temporal
+
+Click START to begin monitoring.
+
+### Interactive Controls
+
+| Control | Action |
+|---|---|
+| Mouse wheel | Time zoom |
+| Drag | Pan |
+| Double click | Reset view |
+| Event click | Inspect a 10-minute window |
+| RSSI Focus | Isolate signal strength |
+| Auto Scale | Adaptive vertical axis |
+| Back to Live | Resume live visualization |
+
+### Privacy and Limitations
+
+- Measurement history is stored locally.
+- Temporal monitoring does not require sudo.
+- Existing diagnostics may require elevated privileges.
+- Anomaly detection is rule-based.
+- Detected anomalies do not establish root causes.
+- Zoom and pan use the loaded dataset.
+- Monitoring requires a running local server.
+- Designed for single-worker local operation.
+- Monitoring statistics reset on server restart.

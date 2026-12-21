@@ -1,3 +1,4 @@
+from jun_wifi_lab import __version__
 from threading import Lock
 from uuid import UUID
 
@@ -46,7 +47,7 @@ async def lifespan(app):
 app = FastAPI(
     lifespan=lifespan,
     title="JUN WiFi Lab",
-    version="0.4.0",
+    version=__version__,
 )
 
 measurement_lock = Lock()
@@ -71,7 +72,7 @@ class RecommendationRequest(BaseModel):
 def root():
     return {
         "application": "JUN WiFi Lab",
-        "version": "0.4.0",
+        "version": __version__,
         "status": "running",
     }
 
