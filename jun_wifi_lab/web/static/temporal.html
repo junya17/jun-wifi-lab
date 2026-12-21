@@ -239,6 +239,18 @@ input[type="checkbox"] {
     overflow-y: auto;
 }
 
+#backToLive {
+    border-color: #38bdf8;
+    color: #38bdf8;
+}
+.anomaly-row[role="button"] {
+    cursor: pointer;
+}
+.anomaly-row[role="button"]:hover,
+.anomaly-row[role="button"]:focus-visible {
+    background: #14272b;
+    outline: 1px solid #00e5a0;
+}
 </style>
 </head>
 
@@ -340,6 +352,7 @@ input[type="checkbox"] {
     <span class="muted" id="viewStatus">LIVE</span>
 
     <span class="muted" id="sampleCount">0 SAMPLES</span>
+    <button id="backToLive" hidden>↩ BACK TO LIVE</button>
 </div>
 
 <section class="panel">
@@ -448,6 +461,7 @@ let anomalyEvents = [];
 let busy = false;
 let viewEnd = Date.now();
 let viewRange = "15";
+let inspectionWindow = null;
 let pendingRefresh = false;
 let viewRevision = 0;
 
@@ -759,9 +773,11 @@ function drawChart(id, series, min, max) {
         row => Date.parse(row.timestamp)
     );
 
-    const end = viewEnd;
+    const end = inspectionWindow ? inspectionWindow.end : viewEnd;
 
-    const first = viewRange === "ALL"
+    const first = inspectionWindow
+        ? inspectionWindow.start
+        : viewRange === "ALL"
         ? Math.min(
             times[0] ?? end - 60000,
             end - 1000
@@ -991,6 +1007,21 @@ function renderAnomalies() {
     for (const event of [...filtered].reverse()) {
         const row = document.createElement("div");
         row.className = "anomaly-row";
+        row.tabIndex = 0;
+        row.setAttribute("role", "button");
+        row.setAttribute(
+            "aria-label",
+            event.type + " を拡大表示"
+        );
+        row.addEventListener(
+            "click", () => inspectEvent(event)
+        );
+        row.addEventListener("keydown", e => {
+            if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                inspectEvent(event);
+            }
+        });
 
         const details = document.createElement("div");
 
@@ -1023,6 +1054,113 @@ function renderAnomalies() {
 
     container.append(fragment);
 }
+
+
+
+async function inspectEvent(event) {
+    if (busy) return;
+
+    busy = true;
+    $("error").textContent = "";
+
+    try {
+        const url =
+            "/api/temporal/inspect?minutes=5&center="
+            + encodeURIComponent(event.timestamp);
+
+        const data = await request(url);
+
+        const start = Date.parse(data.start);
+        const end = Date.parse(data.end);
+
+        if (!Number.isFinite(start) ||
+            !Number.isFinite(end) ||
+            end <= start) {
+            throw new Error("Invalid inspection window");
+        }
+
+        viewRevision++;
+        inspectionWindow = {start, end};
+        viewEnd = end;
+
+        history = [...data.measurements].sort(
+            (a, b) =>
+                Date.parse(a.timestamp)
+                - Date.parse(b.timestamp)
+        );
+
+        anomalyEvents = data.anomalies.events;
+
+        $("liveMode").checked = false;
+        $("timeRange").disabled = true;
+        $("backToLive").hidden = false;
+
+        $("viewStatus").textContent =
+            "⌕ INSPECTION / FROZEN";
+        $("viewStatus").style.color = "#fbbf24";
+
+        $("sampleCount").textContent =
+            history.length + " SAMPLES";
+
+        const latest = history.at(-1);
+
+        for (const key of ["rssi", "noise", "snr"]) {
+            setValue(key, latest?.[key]);
+        }
+
+        $("latest").textContent = latest
+            ? "INSPECTION SAMPLE: "
+                + new Date(latest.timestamp).toLocaleString()
+            : "NO MEASUREMENTS";
+
+        $("logs").textContent = history.slice(-8)
+            .reverse()
+            .map(row =>
+                "[" + new Date(row.timestamp)
+                    .toLocaleTimeString() + "] "
+                + "id=" + row.id + " "
+                + "RSSI=" + (row.rssi ?? "--") + " "
+                + "NOISE=" + (row.noise ?? "--") + " "
+                + "SNR=" + (row.snr ?? "--")
+            )
+            .join("\\n") || "Awaiting telemetry...";
+
+        chartPointers.clear();
+        renderAnomalies();
+        renderCharts();
+
+        $("signalChart").scrollIntoView({
+            behavior: "smooth",
+            block: "center"
+        });
+
+    } catch (error) {
+        $("error").textContent =
+            "INSPECTION ERROR :: " + error.message;
+    } finally {
+        busy = false;
+        if (pendingRefresh) {
+            pendingRefresh = false;
+            refresh();
+        }
+    }
+}
+
+function backToLive() {
+    viewRevision++;
+    inspectionWindow = null;
+
+    $("liveMode").checked = true;
+    $("timeRange").disabled = false;
+    $("backToLive").hidden = true;
+
+    chartPointers.clear();
+    refresh();
+}
+
+$("backToLive").addEventListener(
+    "click", backToLive
+);
 
 
 async function loadDashboard() {
@@ -1086,7 +1224,9 @@ async function loadDashboard() {
     $("viewStatus").textContent =
         $("liveMode").checked
             ? "● LIVE"
-            : "Ⅱ FROZEN";
+            : inspectionWindow
+                ? "⌕ INSPECTION / FROZEN"
+                : "Ⅱ FROZEN";
 
     $("viewStatus").style.color =
         $("liveMode").checked
@@ -1196,6 +1336,11 @@ $("timeRange").addEventListener(
 $("liveMode").addEventListener(
     "change", () => {
         viewRevision++;
+
+        if ($("liveMode").checked) {
+            inspectionWindow = null;
+            $("backToLive").hidden = true;
+        }
 
         $("timeRange").disabled =
             !$("liveMode").checked;
