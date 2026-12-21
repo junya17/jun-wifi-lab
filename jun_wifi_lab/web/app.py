@@ -461,3 +461,46 @@ def anomaly_list(
         raise HTTPException(
             503, "Anomaly analysis failed"
         ) from exc
+
+
+# Unified Temporal Intelligence API
+@app.get("/api/temporal")
+def temporal_analysis(
+    minutes: int = Query(default=15, ge=1, le=1440),
+    limit: int = Query(default=10000, ge=1, le=10000),
+    all_history: bool = Query(default=False),
+):
+    try:
+        store = get_history_store()
+
+        if all_history:
+            rows = store.recent(limit=limit)
+        else:
+            rows = store.recent_minutes(
+                minutes=minutes,
+                limit=limit,
+            )
+
+        events = detect_anomalies(rows)
+
+        warnings = sum(
+            event["severity"] == "warning"
+            for event in events
+        )
+
+        return {
+            "minutes": None if all_history else minutes,
+            "count": len(rows),
+            "measurements": rows,
+            "anomalies": {
+                "count": len(events),
+                "warnings": warnings,
+                "info": len(events) - warnings,
+                "events": events,
+            },
+        }
+
+    except Exception as exc:
+        raise HTTPException(
+            503, "Temporal analysis failed"
+        ) from exc
