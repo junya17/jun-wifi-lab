@@ -409,3 +409,48 @@ def temporal_dashboard():
     return FileResponse(
         Path(__file__).parent / "static" / "temporal.html"
     )
+
+
+# Anomaly Detection API
+from jun_wifi_lab.core.anomaly import detect_anomalies
+
+
+@app.get("/api/anomalies")
+def anomaly_list(
+    minutes: int = Query(default=60, ge=1, le=1440),
+    limit: int = Query(default=10000, ge=1, le=10000),
+):
+    try:
+        store = get_history_store()
+
+        rows = store.recent_minutes(
+            minutes=minutes,
+            limit=limit,
+        )
+
+        events = detect_anomalies(rows)
+
+        summary = {
+            "SIGNAL_DROP": 0,
+            "SIGNAL_RECOVERY": 0,
+            "LOW_SIGNAL": 0,
+            "LOW_SNR": 0,
+            "NOISE_SPIKE": 0,
+            "DATA_GAP": 0,
+        }
+
+        for event in events:
+            summary[event["type"]] += 1
+
+        return {
+            "minutes": minutes,
+            "samples": len(rows),
+            "count": len(events),
+            "summary": summary,
+            "events": events,
+        }
+
+    except Exception as exc:
+        raise HTTPException(
+            503, "Anomaly analysis failed"
+        ) from exc
