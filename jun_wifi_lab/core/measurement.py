@@ -1,6 +1,6 @@
 """Collect and persist Wi-Fi signal measurements."""
 
-from jun_wifi_lab.collectors.macos import collect_wifi
+from jun_wifi_lab.collectors.corewlan import collect_wifi
 from jun_wifi_lab.storage.history import HistoryStore
 
 
