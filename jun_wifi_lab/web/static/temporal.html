@@ -364,6 +364,9 @@ let viewRange = "15";
 let pendingRefresh = false;
 let viewRevision = 0;
 
+const chartGeometry = new Map();
+const chartPointers = new Map();
+
 function setValue(id, value) {
     $(id).textContent = value ?? "--";
 }
@@ -383,6 +386,146 @@ async function request(url, method = "GET") {
 
     return response.json();
 }
+
+function drawCrosshair(id, ctx, geometry) {
+    const pointer = chartPointers.get(id);
+
+    if (!pointer || !history.length) return;
+
+    const {
+        left, right, top, bottom,
+        first, span, min, max, series
+    } = geometry;
+
+    if (
+        pointer.x < left ||
+        pointer.x > right ||
+        pointer.y < top ||
+        pointer.y > bottom
+    ) return;
+
+    const target = first +
+        (pointer.x - left) /
+        (right - left) * span;
+
+    let nearest = null;
+    let distance = Infinity;
+
+    for (const row of history) {
+        const delta = Math.abs(
+            Date.parse(row.timestamp) - target
+        );
+
+        if (delta < distance) {
+            nearest = row;
+            distance = delta;
+        }
+    }
+
+    if (!nearest || distance > 15000) return;
+
+    const time = Date.parse(nearest.timestamp);
+
+    const x = left +
+        (time - first) / span * (right - left);
+
+    ctx.save();
+
+    ctx.strokeStyle = "#fbbf24";
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 4]);
+
+    ctx.beginPath();
+    ctx.moveTo(x, top);
+    ctx.lineTo(x, bottom);
+    ctx.stroke();
+
+    const primary = nearest[series[0].key];
+
+    if (Number.isFinite(primary)) {
+        const y = bottom -
+            (primary - min) / (max - min)
+            * (bottom - top);
+
+        ctx.beginPath();
+        ctx.moveTo(left, y);
+        ctx.lineTo(right, y);
+        ctx.stroke();
+    }
+
+    ctx.setLineDash([]);
+
+    for (const item of series) {
+        const value = nearest[item.key];
+
+        if (!Number.isFinite(value)) continue;
+
+        const y = bottom -
+            (value - min) / (max - min)
+            * (bottom - top);
+
+        ctx.beginPath();
+        ctx.arc(x, y, 4, 0, Math.PI * 2);
+        ctx.fillStyle = item.color;
+        ctx.fill();
+    }
+
+    const lines = [
+        [
+            new Date(nearest.timestamp)
+                .toLocaleString("ja-JP"),
+            "#829b9e"
+        ],
+        ["SAMPLE ID: " + nearest.id, "#829b9e"],
+        [
+            "RSSI : " + (nearest.rssi ?? "--") + " dBm",
+            "#00e5a0"
+        ],
+        [
+            "NOISE: " + (nearest.noise ?? "--") + " dBm",
+            "#38bdf8"
+        ],
+        [
+            "SNR  : " + (nearest.snr ?? "--") + " dB",
+            "#fbbf24"
+        ]
+    ];
+
+    ctx.font = "11px Menlo, monospace";
+
+    const boxWidth = Math.max(
+        ...lines.map(
+            line => ctx.measureText(line[0]).width
+        )
+    ) + 20;
+
+    const boxHeight = lines.length * 17 + 12;
+
+    const boxX = Math.max(
+        left,
+        Math.min(x + 12, right - boxWidth)
+    );
+
+    const boxY = top + 8;
+
+    ctx.fillStyle = "#101e22";
+    ctx.fillRect(boxX, boxY, boxWidth, boxHeight);
+
+    ctx.strokeStyle = "#00e5a0";
+    ctx.strokeRect(boxX, boxY, boxWidth, boxHeight);
+
+    lines.forEach(([label, color], i) => {
+        ctx.fillStyle = color;
+        ctx.fillText(
+            label,
+            boxX + 10,
+            boxY + 17 + i * 17
+        );
+    });
+
+    ctx.restore();
+}
+
 
 function drawChart(id, series, min, max) {
     const canvas = $(id);
@@ -436,6 +579,11 @@ function drawChart(id, series, min, max) {
         : end - Number(viewRange) * 60000;
 
     const span = Math.max(1, end - first);
+
+    chartGeometry.set(id, {
+        left, right, top, bottom,
+        first, span, min, max, series
+    });
 
     const xAt = i =>
         left + (times[i] - first) / span
@@ -542,6 +690,10 @@ function drawChart(id, series, min, max) {
     }
 
     ctx.restore();
+
+    drawCrosshair(
+        id, ctx, chartGeometry.get(id)
+    );
 }
 
 
@@ -762,6 +914,28 @@ $("liveMode").addEventListener(
 $("autoScale").addEventListener(
     "change", renderCharts
 );
+
+for (const id of ["signalChart", "snrChart"]) {
+    const canvas = $(id);
+
+    canvas.style.cursor = "crosshair";
+
+    canvas.addEventListener("pointermove", event => {
+        const rect = canvas.getBoundingClientRect();
+
+        chartPointers.set(id, {
+            x: event.clientX - rect.left,
+            y: event.clientY - rect.top
+        });
+
+        renderCharts();
+    });
+
+    canvas.addEventListener("pointerleave", () => {
+        chartPointers.delete(id);
+        renderCharts();
+    });
+}
 
 window.addEventListener("resize", renderCharts);
 
