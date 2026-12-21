@@ -325,6 +325,12 @@ input[type="checkbox"] {
         <input type="checkbox" id="autoScale" checked>
         AUTO SCALE
     </label>
+    <label>
+        <input type="checkbox"
+            id="anomalyOverlay" checked>
+        ANOMALY OVERLAY
+    </label>
+
 
     <label>
         <input type="checkbox" id="liveMode" checked>
@@ -608,6 +614,109 @@ function drawCrosshair(id, ctx, geometry) {
 }
 
 
+
+function drawAnomalyOverlay(id, ctx, geometry) {
+    if (!$("anomalyOverlay").checked) return;
+
+    const {
+        left, right, top, bottom,
+        first, span, min, max
+    } = geometry;
+
+    const colors = {
+        SIGNAL_DROP: "#ff637d",
+        SIGNAL_RECOVERY: "#38bdf8",
+        LOW_SIGNAL: "#fbbf24",
+        LOW_SNR: "#ff637d",
+        NOISE_SPIKE: "#ff637d",
+        DATA_GAP: "#829b9e"
+    };
+
+    const samples = new Map(
+        history.map(row => [row.id, row])
+    );
+
+    ctx.save();
+
+    ctx.beginPath();
+    ctx.rect(
+        left, top,
+        right - left,
+        bottom - top
+    );
+    ctx.clip();
+
+    for (const event of anomalyEvents) {
+        const time = Date.parse(event.timestamp);
+
+        if (!Number.isFinite(time)) continue;
+        if (time < first || time > first + span) {
+            continue;
+        }
+
+        const sample = samples.get(event.sample_id);
+        if (!sample) continue;
+
+        const isGap = event.type === "DATA_GAP";
+
+        if (!isGap) {
+            if (
+                id === "snrChart"
+                && event.type !== "LOW_SNR"
+            ) continue;
+
+            if (
+                id === "signalChart"
+                && event.type === "LOW_SNR"
+            ) continue;
+        }
+
+        const x = left
+            + (time - first) / span
+            * (right - left);
+
+        const color = colors[event.type]
+            || "#829b9e";
+
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1;
+        ctx.globalAlpha = 0.6;
+        ctx.setLineDash([4, 4]);
+
+        ctx.beginPath();
+        ctx.moveTo(x, top);
+        ctx.lineTo(x, bottom);
+        ctx.stroke();
+
+        ctx.globalAlpha = 1;
+        ctx.setLineDash([]);
+
+        if (isGap) continue;
+
+        const key = id === "snrChart"
+            ? "snr"
+            : event.type === "NOISE_SPIKE"
+                ? "noise"
+                : "rssi";
+
+        const value = sample[key];
+
+        if (!Number.isFinite(value)) continue;
+
+        const y = bottom
+            - (value - min) / (max - min)
+            * (bottom - top);
+
+        ctx.beginPath();
+        ctx.arc(x, y, 4.5, 0, Math.PI * 2);
+        ctx.fillStyle = color;
+        ctx.fill();
+    }
+
+    ctx.restore();
+}
+
+
 function drawChart(id, series, min, max) {
     const canvas = $(id);
     const width = canvas.clientWidth;
@@ -771,6 +880,10 @@ function drawChart(id, series, min, max) {
     }
 
     ctx.restore();
+
+    drawAnomalyOverlay(
+        id, ctx, chartGeometry.get(id)
+    );
 
     drawCrosshair(
         id, ctx, chartGeometry.get(id)
@@ -1119,6 +1232,10 @@ for (const id of ["signalChart", "snrChart"]) {
 
 $("anomalyFilter").addEventListener(
     "change", renderAnomalies
+);
+
+$("anomalyOverlay").addEventListener(
+    "change", renderCharts
 );
 
 window.addEventListener("resize", renderCharts);
