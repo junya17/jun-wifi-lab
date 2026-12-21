@@ -417,16 +417,23 @@ from jun_wifi_lab.core.anomaly import detect_anomalies
 
 @app.get("/api/anomalies")
 def anomaly_list(
-    minutes: int = Query(default=60, ge=1, le=1440),
+    minutes: int | None = Query(default=60, ge=1, le=1440),
     limit: int = Query(default=10000, ge=1, le=10000),
+    all_history: bool = Query(default=False),
 ):
     try:
         store = get_history_store()
 
-        rows = store.recent_minutes(
-            minutes=minutes,
-            limit=limit,
-        )
+        if all_history:
+            minutes = None
+
+        if minutes is None:
+            rows = store.recent(limit=limit)
+        else:
+            rows = store.recent_minutes(
+                minutes=minutes,
+                limit=limit,
+            )
 
         events = detect_anomalies(rows)
 

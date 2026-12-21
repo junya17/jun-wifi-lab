@@ -175,3 +175,85 @@ def test_storage_failure(client, monkeypatch):
     assert response.json()["detail"] == (
         "Anomaly analysis failed"
     )
+
+
+def test_all_history(client, store):
+    seed_measurements(store)
+
+    old_timestamp = (
+        datetime.now(timezone.utc)
+        - timedelta(days=3)
+    ).isoformat()
+
+    with sqlite3.connect(store.db_path) as conn:
+        conn.execute(
+            """
+            INSERT INTO measurements
+                (timestamp, rssi, noise, snr)
+            VALUES (?, ?, ?, ?)
+            """,
+            (old_timestamp, -40, -90, 50),
+        )
+
+    recent = client.get(
+        "/api/anomalies?minutes=1440"
+    ).json()
+
+    response = client.get(
+        "/api/anomalies?all_history=true"
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert recent["samples"] == 6
+    assert data["samples"] == 7
+    assert data["minutes"] is None
+    assert data["summary"]["DATA_GAP"] == 1
+    assert data["count"] == 4
+
+
+def test_all_history_limit(client, store):
+    seed_measurements(store)
+
+    response = client.get(
+        "/api/anomalies?all_history=true&limit=2"
+    )
+
+    assert response.status_code == 200
+    assert response.json()["samples"] == 2
+
+
+def test_all_history_empty(client):
+    response = client.get(
+        "/api/anomalies?all_history=true"
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["minutes"] is None
+    assert data["samples"] == 0
+    assert data["events"] == []
+
+
+def test_all_history_false(client, store):
+    seed_measurements(store)
+
+    response = client.get(
+        "/api/anomalies?all_history=false&minutes=15"
+    )
+
+    assert response.status_code == 200
+    assert response.json()["minutes"] == 15
+    assert response.json()["samples"] == 6
+
+
+def test_invalid_all_history(client):
+    response = client.get(
+        "/api/anomalies?all_history=invalid"
+    )
+
+    assert response.status_code == 422
